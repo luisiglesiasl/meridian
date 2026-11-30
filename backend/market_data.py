@@ -7,11 +7,15 @@ Proveedor de Datos Reales de Mercado (Yahoo Finance & Binance) v4.0:
 """
 
 from __future__ import annotations
-from typing import List, Dict, Any, Optional
+import time
+from typing import List, Dict, Any, Optional, Tuple
 import httpx
 from engine import Candle, RiskRules, evaluate_toxicity_at_index, compute_asset_realized_stats
 
 YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+_MARKET_CACHE: Dict[Tuple[str, str, Optional[str]], Tuple[float, Dict[str, Any]]] = {}
+_CACHE_TTL_LIVE = 14.0
+_CACHE_TTL_HIST = 300.0
 
 TIMEFRAME_CONFIG: Dict[str, Dict[str, Any]] = {
     "1m": {"interval": "1m", "range": "5d", "minutes": 1, "label": "1m"},
@@ -213,6 +217,12 @@ async def fetch_real_market_data(
     case_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     case_cfg = next((c for c in REAL_CRASH_CASES if c["id"] == case_id), None) if case_id else None
+    cache_key = (symbol.strip().upper(), timeframe, case_id)
+    now_ts = time.time()
+    cached = _MARKET_CACHE.get(cache_key)
+    ttl = _CACHE_TTL_HIST if case_cfg else _CACHE_TTL_LIVE
+    if cached and (now_ts - cached[0]) < ttl:
+        return cached[1]
 
     if case_cfg:
         clean_sym = case_cfg["symbol"]
@@ -296,7 +306,7 @@ async def fetch_real_market_data(
         earnings_window_active=earnings_active,
     )
 
-    return {
+    result_bundle = {
         "symbol": clean_sym,
         "timeframe": interval,
         "interval_minutes": interval_minutes,
@@ -310,6 +320,8 @@ async def fetch_real_market_data(
         "earnings_label": earnings_label,
         "live_toxicity": live_metrics.model_dump(),
     }
+    _MARKET_CACHE[cache_key] = (time.time(), result_bundle)
+    return result_bundle
 
 
 async def search_tickers(query: str) -> List[Dict[str, str]]:

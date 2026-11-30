@@ -1,4 +1,4 @@
-// Estado global · ShieldOrder B2B v4.0 (Modo Estándar/Pro + Monte Carlo + Smart Tranches + Consola Ejecutiva B2B)
+// Estado global · ShieldOrder B2B v5.0 (Tail-Precision 3-Zone Adaptive Engine + Live Lab Alpaca)
 const state = {
   symbol: "ASML",
   timeframe: "5m",
@@ -6,7 +6,7 @@ const state = {
   side: "BUY",
   uiMode: localStorage.getItem("shieldorder_ui_mode") || "standard", // "standard" | "pro"
   protectionEnabled: true,
-  protectionMode: "SMART_TRANCHES",
+  protectionMode: "ADAPTIVE_AUTO",
   preset: "AUTO_SIGMA",
   portfolioTightening: 1.0,
   enabledMetrics: {
@@ -21,6 +21,8 @@ const state = {
   portfolio: null,
   lastImpact: null,
   lastAssetStats: null,
+  lastMarketPrice: 0,
+  lastEarningsActive: false,
   metricLikelihoods: null,
   lastOptimalPrice: null,
   lastAuditLog: [],
@@ -39,6 +41,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindEvents();
   bindPortfolioEvents();
   bindExecutiveEvents();
+  bindLiveLabEvents();
   updateGeminiIndicator();
   await loadPortfolioState();
   await loadRealCases();
@@ -56,21 +59,17 @@ function applyUiMode(mode) {
   const btnPro = document.getElementById("btnModePro");
   if (btnStd) btnStd.classList.toggle("active", !isPro);
   if (btnPro) btnPro.classList.toggle("active", isPro);
+}
 
-  const titleEl = document.getElementById("metricsCardTitle");
-  const descEl = document.getElementById("metricsCardDesc");
-  if (titleEl && descEl) {
-    if (isPro) {
-      titleEl.textContent = "Control Cuantitativo de Métricas (Modo Pro)";
-      descEl.textContent = "Edita las 5 métricas + Gap/Earnings Guard. El gradiente muestra la probabilidad de cada umbral en este activo:";
-    } else {
-      titleEl.textContent = "Control de Métricas ShieldOrder";
-      descEl.textContent = "Ajusta cada métrica a tu gusto. El gradiente indica en tiempo real la probabilidad de que ocurra el umbral en este activo.";
-    }
-  }
-  const tDetails = document.getElementById("ticketMetricsDetails");
-  if (tDetails && isPro) {
-    tDetails.open = true;
+function focusTicketRules() {
+  const details = document.getElementById("ticketMetricsDetails");
+  const box = document.getElementById("shieldPluginBox");
+  if (details) details.open = true;
+  if (box) {
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+    box.classList.remove("focus-pulse");
+    void box.offsetWidth;
+    box.classList.add("focus-pulse");
   }
 }
 
@@ -261,17 +260,75 @@ function markRibbonActive(liveSym, caseId) {
 }
 
 function activateSubtab(viewId) {
+  const isFullPage = viewId === "viewPortfolio" || viewId === "viewExecutive" || viewId === "viewLiveLab";
+  document.body.classList.toggle("full-page-mode", isFullPage);
+
   document.querySelectorAll(".subtab-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === viewId));
-  ["viewQuote", "viewPortfolio", "viewOrders", "viewExecutive", "viewOmsJson"].forEach((id) => {
+  ["viewQuote", "viewPortfolio", "viewOrders", "viewExecutive", "viewLiveLab", "viewOmsJson"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle("hidden", viewId !== id);
   });
-  // Ocultar gráfico cuando estamos en la Consola Ejecutiva B2B para que respire limpia
-  const chartCard = document.getElementById("mainChartCard");
-  if (chartCard) chartCard.classList.toggle("hidden", viewId === "viewExecutive");
+
+  // Sincronizar barra de navegación superior
+  const navPf = document.getElementById("navPortfolio");
+  const navTrade = document.getElementById("navLiveMode");
+  const navCases = document.getElementById("navRealCases");
+  const navExec = document.getElementById("navExecutive");
+  const navLab = document.getElementById("navLiveLab");
+  if (navPf) navPf.classList.toggle("active", viewId === "viewPortfolio");
+  if (navExec) navExec.classList.toggle("active", viewId === "viewExecutive");
+  if (navLab) navLab.classList.toggle("active", viewId === "viewLiveLab");
+  if (navTrade) navTrade.classList.toggle("active", !isFullPage && !state.caseId);
+  if (navCases) navCases.classList.toggle("active", !isFullPage && Boolean(state.caseId));
+
+  if (!isFullPage && state.chart) {
+    const chartEl = document.getElementById("ibChart");
+    if (chartEl && chartEl.clientWidth > 0) {
+      requestAnimationFrame(() => {
+        state.chart.applyOptions({ width: chartEl.clientWidth });
+        state.chart.timeScale().fitContent();
+      });
+    }
+  }
   if (viewId === "viewExecutive") {
     refreshBrokerROI();
     loadAuditLog();
+  }
+  if (viewId === "viewPortfolio") {
+    refreshPortfolioImpact();
+  }
+  if (viewId === "viewLiveLab") {
+    loadAlpacaStatus();
+    loadShadowOrders();
+    loadLatestBenchmark();
+  }
+}
+
+function openPreTradePopup() {
+  const modal = document.getElementById("preTradePopupModal");
+  if (!modal) return;
+  syncPopupQuickControls();
+  updateLiveDynamicPortfolioCharts();
+  modal.classList.remove("hidden");
+}
+
+function closePreTradePopup() {
+  const modal = document.getElementById("preTradePopupModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function syncPopupQuickControls() {
+  const popQty = document.getElementById("popQty");
+  const popPx = document.getElementById("popLimitPrice");
+  const popDrop = document.getElementById("popSlDrop");
+  const popDropLbl = document.getElementById("popDropLbl");
+  const slDrop = document.getElementById("slDrop");
+  if (popQty) popQty.value = document.getElementById("inputQty").value;
+  if (popPx) popPx.value = document.getElementById("inputLimitPrice").value;
+  if (popDrop && slDrop) {
+    popDrop.value = slDrop.value;
+    if (popDropLbl) popDropLbl.textContent = `${parseFloat(slDrop.value).toFixed(1)}%`;
+    applyGradientToInput(popDrop, "velocity", parseFloat(slDrop.value));
   }
 }
 
@@ -279,7 +336,110 @@ function bindEvents() {
   // Selector Modo Estándar / Pro
   document.getElementById("btnModeStandard").addEventListener("click", () => applyUiMode("standard"));
   document.getElementById("btnModePro").addEventListener("click", () => applyUiMode("pro"));
-  document.getElementById("btnSwitchProInline").addEventListener("click", () => applyUiMode("pro"));
+  const focusBtn = document.getElementById("btnFocusTicketRules");
+  if (focusBtn) focusBtn.addEventListener("click", focusTicketRules);
+  const editObjBtn = document.getElementById("btnEditObjectives");
+  if (editObjBtn) editObjBtn.addEventListener("click", () => activateSubtab("viewPortfolio"));
+
+  // Selector rápido de perfil dentro del Asesor de Orden según Cartera
+  document.querySelectorAll("#advisorProfileSeg .adv-prof-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!state.portfolio) return;
+      const risk = btn.dataset.risk;
+      const defaults = {
+        CONSERVATIVE: { max_vol: 13.5, max_dd: 10.0, target_ret: 8.5, max_pos: 10.0 },
+        MODERATE: { max_vol: 18.5, max_dd: 15.0, target_ret: 11.0, max_pos: 15.0 },
+        AGGRESSIVE: { max_vol: 26.0, max_dd: 25.0, target_ret: 15.0, max_pos: 20.0 },
+      }[risk];
+      state.portfolio.profile.risk_tolerance = risk;
+      if (defaults) {
+        state.portfolio.profile.max_portfolio_volatility_pct = defaults.max_vol;
+        state.portfolio.profile.max_drawdown_tolerance_pct = defaults.max_dd;
+        state.portfolio.profile.target_annual_return_pct = defaults.target_ret;
+        state.portfolio.profile.max_single_position_pct = defaults.max_pos;
+      }
+      syncProfileControlsFromState();
+      savePortfolioAndRefresh();
+    });
+  });
+
+  // Checkboxes únicos de activar/desactivar cada métrica dentro del Order Ticket
+  document.querySelectorAll(".t-m-toggle").forEach((chk) => {
+    chk.addEventListener("change", (e) => {
+      const key = e.target.dataset.key;
+      state.enabledMetrics[key] = e.target.checked;
+      const item = e.target.closest(".sl-item");
+      if (item) {
+        item.classList.toggle("sl-disabled", !e.target.checked);
+        const rng = item.querySelector("input[type='range']");
+        if (rng) rng.disabled = !e.target.checked;
+      }
+      state.preset = "CUSTOM";
+      syncPresetButtons();
+      updateLiveDynamicPortfolioCharts();
+      loadMarketAndSimulate(false);
+    });
+  });
+
+  // Botones de retorno a Trade desde las interfaces separadas (Cartera / B2B Executive)
+  const backPf = document.getElementById("btnBackToTradeFromPf");
+  if (backPf) backPf.addEventListener("click", () => activateSubtab("viewQuote"));
+  const backExec = document.getElementById("btnBackToTradeFromExec");
+  if (backExec) backExec.addEventListener("click", () => activateSubtab("viewQuote"));
+
+  // Pop-up minimalista interactivo de Impacto Pre-Trade en Cartera
+  const btnOpenPt = document.getElementById("btnOpenPreTradePopup");
+  if (btnOpenPt) btnOpenPt.addEventListener("click", openPreTradePopup);
+  const btnClosePt = document.getElementById("btnClosePreTradePopup");
+  if (btnClosePt) btnClosePt.addEventListener("click", closePreTradePopup);
+  const btnClosePtDone = document.getElementById("btnClosePreTradePopupDone");
+  if (btnClosePtDone) btnClosePtDone.addEventListener("click", closePreTradePopup);
+  const ptOverlay = document.getElementById("preTradePopupModal");
+  if (ptOverlay) {
+    ptOverlay.addEventListener("click", (e) => {
+      if (e.target === ptOverlay) closePreTradePopup();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePreTradePopup();
+  });
+
+  // Controles rápidos dentro del Pop-up sincronizados en vivo 1:1 con el Order Ticket
+  const popQty = document.getElementById("popQty");
+  if (popQty) {
+    popQty.addEventListener("input", () => {
+      document.getElementById("inputQty").value = popQty.value;
+      updateEstTotal();
+      updateLiveDynamicPortfolioCharts();
+      scheduleImpactRefresh();
+    });
+  }
+  const popPx = document.getElementById("popLimitPrice");
+  if (popPx) {
+    popPx.addEventListener("input", () => {
+      document.getElementById("inputLimitPrice").value = popPx.value;
+      updateEstTotal();
+      updateLiveDynamicPortfolioCharts();
+      scheduleImpactRefresh();
+    });
+    popPx.addEventListener("change", () => loadMarketAndSimulate(false));
+  }
+  const popDrop = document.getElementById("popSlDrop");
+  if (popDrop) {
+    popDrop.addEventListener("input", () => {
+      const v = parseFloat(popDrop.value);
+      const sl = document.getElementById("slDrop");
+      if (sl) sl.value = v;
+      document.getElementById("lblDrop").textContent = `${v.toFixed(1)}%`;
+      document.getElementById("popDropLbl").textContent = `${v.toFixed(1)}%`;
+      state.preset = "CUSTOM";
+      syncPresetButtons();
+      applyGradientToInput(popDrop, "velocity", v);
+      if (sl) applyGradientToInput(sl, "velocity", v);
+      updateLiveDynamicPortfolioCharts();
+    });
+    popDrop.addEventListener("change", () => loadMarketAndSimulate(false));
+  }
 
   // Botones rápidos de acciones en vivo
   document.querySelectorAll(".ribbon-pill[data-live]").forEach((btn) => {
@@ -411,7 +571,10 @@ function bindEvents() {
     e.preventDefault();
     activateSubtab("viewPortfolio");
   });
-  document.getElementById("btnOpenPortfolioTab").addEventListener("click", () => activateSubtab("viewPortfolio"));
+  document.getElementById("btnOpenPortfolioTab").addEventListener("click", () => {
+    closePreTradePopup();
+    activateSubtab("viewPortfolio");
+  });
 
   // Buy / Sell
   const setSide = (side) => {
@@ -472,10 +635,12 @@ function bindEvents() {
 
   document.getElementById("inputQty").addEventListener("input", () => {
     updateEstTotal();
+    updateLiveDynamicPortfolioCharts();
     scheduleImpactRefresh();
   });
   document.getElementById("inputLimitPrice").addEventListener("input", () => {
     updateEstTotal();
+    updateLiveDynamicPortfolioCharts();
     scheduleImpactRefresh();
   });
   document.getElementById("inputLimitPrice").addEventListener("change", () => loadMarketAndSimulate(false));
@@ -486,6 +651,7 @@ function bindEvents() {
     if (!state.lastOptimalPrice) return;
     document.getElementById("inputLimitPrice").value = Number(state.lastOptimalPrice).toFixed(2);
     updateEstTotal();
+    updateLiveDynamicPortfolioCharts();
     loadMarketAndSimulate(false);
   });
 
@@ -494,6 +660,7 @@ function bindEvents() {
     document.getElementById("chkShieldEnabled").checked = enabled;
     document.getElementById("selectOrderType").value = enabled ? "SMART_LIMIT" : "LIMIT";
     document.getElementById("shieldControlsBody").classList.toggle("hidden", !enabled);
+    updateLiveDynamicPortfolioCharts();
   };
   document.getElementById("chkShieldEnabled").addEventListener("change", (e) => {
     syncShieldToggle(e.target.checked);
@@ -508,6 +675,7 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       state.protectionMode = btn.dataset.mode;
       syncModeButtons();
+      updateLiveDynamicPortfolioCharts();
       loadMarketAndSimulate(false);
     });
   });
@@ -523,6 +691,7 @@ function bindEvents() {
       }
       syncPresetButtons();
       refreshAllTicketGradients();
+      updateLiveDynamicPortfolioCharts();
       loadMarketAndSimulate(false);
     });
   });
@@ -537,11 +706,9 @@ function bindEvents() {
       if (mkey) {
         const val = parseFloat(e.target.value);
         applyGradientToInput(e.target, mkey, val);
-        const inlineRange = document.querySelector(`.m-inline-range[data-mkey="${mkey}"]`);
-        const inlineNum = document.querySelector(`.m-inline-num[data-mkey="${mkey}"]`);
-        if (inlineRange) inlineRange.value = val;
-        if (inlineNum) inlineNum.value = val;
       }
+      // Actualiza en vivo a 60fps los 4 gráficos dinámicos de impacto en cartera
+      updateLiveDynamicPortfolioCharts();
     });
     el.addEventListener("change", () => loadMarketAndSimulate(false));
   };
@@ -615,9 +782,9 @@ function syncSlidersFromRules(r) {
 
 function applyPresetToSliders(preset) {
   const presets = {
-    CONSERVATIVE: { max_drop_pct: 2.8, lookback_minutes: 60, max_rvol: 2.0, max_atr_multiple: 2.0, min_rsi: 32, max_benchmark_divergence_pct: 2.5, max_gap_pct: 2.5, toxicity_threshold: 48 },
-    MODERATE: { max_drop_pct: 4.0, lookback_minutes: 60, max_rvol: 2.5, max_atr_multiple: 2.5, min_rsi: 28, max_benchmark_divergence_pct: 3.5, max_gap_pct: 3.5, toxicity_threshold: 60 },
-    AGGRESSIVE: { max_drop_pct: 6.0, lookback_minutes: 45, max_rvol: 3.5, max_atr_multiple: 3.2, min_rsi: 22, max_benchmark_divergence_pct: 5.0, max_gap_pct: 5.0, toxicity_threshold: 72 },
+    CONSERVATIVE: { max_drop_pct: 2.8, lookback_minutes: 60, max_rvol: 2.0, max_atr_multiple: 2.0, min_rsi: 32, max_benchmark_divergence_pct: 2.5, max_gap_pct: 2.5, toxicity_threshold: 65 },
+    MODERATE: { max_drop_pct: 4.0, lookback_minutes: 60, max_rvol: 2.5, max_atr_multiple: 2.5, min_rsi: 28, max_benchmark_divergence_pct: 3.5, max_gap_pct: 3.5, toxicity_threshold: 75 },
+    AGGRESSIVE: { max_drop_pct: 6.0, lookback_minutes: 45, max_rvol: 3.5, max_atr_multiple: 3.2, min_rsi: 22, max_benchmark_divergence_pct: 5.0, max_gap_pct: 5.0, toxicity_threshold: 85 },
   };
   if (presets[preset]) syncSlidersFromRules(presets[preset]);
 }
@@ -626,6 +793,17 @@ function syncPresetButtons() {
   document.querySelectorAll("#presetSeg .pseg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.preset === state.preset);
   });
+  const badge = document.getElementById("ticketMetricsBadge");
+  if (badge) {
+    const labels = {
+      AUTO_SIGMA: "Auto (σ)",
+      CONSERVATIVE: "Conserv.",
+      MODERATE: "Moderado",
+      AGGRESSIVE: "Agresivo",
+      CUSTOM: "Manual",
+    };
+    badge.textContent = labels[state.preset] || state.preset;
+  }
 }
 
 function updateGeminiIndicator() {
@@ -697,11 +875,14 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
 
     const data = await resp.json();
     state.lastAssetStats = data.asset_stats || null;
+    state.lastMarketPrice = data.quote ? Number(data.quote.last_price) : 0;
+    state.lastEarningsActive = Boolean(data.earnings_window_active);
     if (useSuggestedPrice || limitVal <= 0) {
       document.getElementById("inputLimitPrice").value = Number(data.effective_limit_price).toFixed(2);
     }
     if (data.simulation && data.simulation.applied_rules && state.preset === "AUTO_SIGMA") {
       syncSlidersFromRules(data.simulation.applied_rules);
+      refreshAllTicketGradients();
     }
     updateEstTotal();
     renderAll(data);
@@ -881,235 +1062,19 @@ function renderAll(data) {
   state.candleSeries.setMarkers(markers);
   state.chart.timeScale().fitContent();
 
-  // 3. Tarjetas Comparativas
-  const std = sim.standard_order;
-  const smart = sim.smart_order;
+  // 3. Telemetría de Microestructura (Modo Pro) y OMS JSON
   const m = sim.metrics_at_touch;
-
-  const sSign = std.final_pnl_usd >= 0 ? "+" : "";
-  const stdMain = document.getElementById("stdMainVal");
-  stdMain.textContent = `${sSign}$${std.final_pnl_usd.toFixed(2)} (${sSign}${std.final_pnl_pct}%)`;
-  stdMain.className = `comp-number ${std.final_pnl_usd >= 0 ? "txt-green" : "txt-red"}`;
-  document.getElementById("stdPill").textContent = std.status_label;
-  document.getElementById("stdPill").className = `pill ${std.final_pnl_usd >= 0 ? "pill-grey" : "pill-red"}`;
-  document.getElementById("stdSubVal").textContent =
-    `Ejecutó a $${std.fill_price} · Extremo tras toque: $${std.lowest_price_after_fill} (${std.max_drawdown_pct}%)`;
-
-  const smartMain = document.getElementById("smartMainVal");
-  const smartPill = document.getElementById("smartPill");
-  smartPill.textContent = smart.status_label;
-
-  if (["INVALIDATED_PROTECTED", "PAUSED_CONFIRMATION", "EXPIRED_NO_BOUNCE"].includes(smart.status)) {
-    smartMain.textContent = `+$${smart.capital_saved_usd.toFixed(2)} protegidos`;
-    smartMain.className = "comp-number txt-green";
-    smartPill.className = "pill pill-green";
-    document.getElementById("smartSubVal").textContent = `Caída tóxica bloqueada · $0 pérdida sufrida`;
-  } else {
-    const mSign = smart.final_pnl_usd >= 0 ? "+" : "";
-    smartMain.textContent = `${mSign}$${smart.final_pnl_usd.toFixed(2)} (${mSign}${smart.final_pnl_pct}%)`;
-    smartMain.className = `comp-number ${smart.final_pnl_usd >= 0 ? "txt-green" : "txt-red"}`;
-    smartPill.className = "pill pill-green";
-    const diffTxt = smart.capital_saved_usd > 0 ? ` · Mejora +$${smart.capital_saved_usd.toFixed(2)} vs Limit ciega` : " · Flujo sano verificado";
-    document.getElementById("smartSubVal").textContent = `Precio medio $${smart.fill_price}${diffTxt}`;
-  }
-
-  const volRow = document.getElementById("volPreservedRow");
-  const volVal = document.getElementById("volPreservedVal");
-  if (volRow && volVal) {
-    volVal.textContent = `${smart.broker_volume_preserved_pct !== undefined ? smart.broker_volume_preserved_pct : 100}%`;
-    volRow.classList.remove("hidden");
-  }
-
-  // 4. Toxicidad
-  const tox = m.total_toxicity_score;
-  const th = sim.applied_rules.toxicity_threshold;
-  const danger = tox >= th || m.triggered_flags.length >= 2;
-  const toxVal = document.getElementById("toxVal");
-  toxVal.textContent = `${tox}/100`;
-  toxVal.className = `comp-number ${danger ? "txt-red" : "txt-green"}`;
-  const toxBar = document.getElementById("toxBar");
-  toxBar.style.width = `${Math.min(100, tox)}%`;
-  toxBar.style.background = danger ? "#c92a2a" : "#087f5b";
-  document.getElementById("toxSub").textContent = danger
-    ? `Flujo tóxico detectado (umbral ${th}/100)`
-    : `Flujo sano (por debajo de umbral ${th}/100)`;
-
-  // 4b. Telemetría de Microestructura (Modo Pro)
-  document.getElementById("mcVwap").textContent = `${m.vwap_distance_pct >= 0 ? "+" : ""}${m.vwap_distance_pct}%`;
-  document.getElementById("mcAbsorb").textContent = `${Math.round((m.absorption_ratio || 0) * 100)}% mecha`;
-  document.getElementById("mcVpin").textContent = `${Math.round((m.vpin_lite || 0) * 100)}%`;
-  document.getElementById("mcGap").textContent = `${m.opening_gap_pct}%`;
-  document.getElementById("mcSpread").textContent = `${m.spread_bps} bps`;
-  document.getElementById("mcImbal").textContent = `${m.order_book_imbalance >= 0 ? "+" : ""}${m.order_book_imbalance}`;
-
-  // 5a. Resumen limpio para Modo Estándar
-  if (cal) {
-    document.getElementById("stdRegimeBanner").textContent = cal.explanation;
-  }
-  const tranchesBox = document.getElementById("stdTranchesBox");
-  if (smart.tranches && smart.tranches.length) {
-    tranchesBox.innerHTML = `
-      <strong>Ejecución en Tramos Adaptativos (Precio medio $${smart.fill_price} · ${smart.broker_volume_preserved_pct}% volumen ejecutado):</strong>
-      <ul>
-        ${smart.tranches.map((t) => `<li><strong>Tramo ${t.tranche} (${t.pct}% · ${t.qty} acc.):</strong> $${t.price.toFixed(2)} — ${t.reason}</li>`).join("")}
-      </ul>`;
-    tranchesBox.classList.remove("hidden");
-  } else {
-    tranchesBox.classList.add("hidden");
-  }
-
-  // 5b. Barras INTERACTIVAS de las 6 métricas (Modo Pro) + Pills resumen (Modo Estándar)
-  const applied = sim.applied_rules;
-  const isSell = state.side === "SELL";
-  const items = [
-    {
-      key: "velocity", sliderId: "slDrop", lblId: "lblDrop", suffix: "%",
-      name: isSell ? "1. Velocidad Subida (ΔP/Δt)" : "1. Velocidad Caída (ΔP/Δt)",
-      short: `Velocidad ${m.drop_pct_in_window}%`,
-      val: `${isSell ? "+" : "-"}${m.drop_pct_in_window}% (Acel. ${m.acceleration_ratio}x)`,
-      score: m.velocity_score, ruleVal: applied.max_drop_pct, min: 0.5, max: 15.0, step: 0.5,
-      rulePrefix: isSell ? "Bloquear si sube >=" : "Bloquear si cae >=",
-      breached: state.enabledMetrics.velocity && m.drop_pct_in_window >= applied.max_drop_pct,
-    },
-    {
-      key: "rvol", sliderId: "slRvol", lblId: "lblRvol", suffix: "x",
-      name: "2. Volumen Relativo (RVOL)", short: `RVOL ${m.rvol}x`,
-      val: `${m.rvol}x media normal`, score: m.volume_score, ruleVal: applied.max_rvol,
-      min: 0.5, max: 6.0, step: 0.1, rulePrefix: "Bloquear si RVOL >=",
-      breached: state.enabledMetrics.rvol && m.rvol >= applied.max_rvol,
-    },
-    {
-      key: "atr", sliderId: "slAtr", lblId: "lblAtr", suffix: "x",
-      name: "3. Expansión Volatilidad (ATR)", short: `ATR ${m.atr_multiple}x`,
-      val: `${m.atr_multiple}x rango habitual`, score: m.volatility_score, ruleVal: applied.max_atr_multiple,
-      min: 0.4, max: 6.0, step: 0.1, rulePrefix: "Bloquear si ATR >=",
-      breached: state.enabledMetrics.atr && m.atr_multiple >= applied.max_atr_multiple,
-    },
-    {
-      key: "rsi", sliderId: "slRsi", lblId: "lblRsi", suffix: "",
-      name: "4. Momentum RSI (14)", short: `RSI ${m.rsi_14}`,
-      val: `RSI ${m.rsi_14}`, score: m.momentum_score, ruleVal: applied.min_rsi,
-      min: 10, max: 75, step: 1, rulePrefix: isSell ? "Bloquear si RSI >=" : "Bloquear si RSI <=",
-      breached: state.enabledMetrics.rsi && (isSell ? m.rsi_14 >= 100 - applied.min_rsi : m.rsi_14 <= applied.min_rsi),
-    },
-    {
-      key: "divergence", sliderId: "slDiv", lblId: "lblDiv", suffix: "%",
-      name: "5. Divergencia vs Índice", short: `Diverg. ${m.benchmark_divergence_pct}%`,
-      val: `${isSell ? "+" : "-"}${m.benchmark_divergence_pct}% extra`, score: m.divergence_score, ruleVal: applied.max_benchmark_divergence_pct,
-      min: 0.2, max: 12.0, step: 0.2, rulePrefix: "Bloquear si diverge >=",
-      breached: state.enabledMetrics.divergence && m.benchmark_divergence_pct >= applied.max_benchmark_divergence_pct,
-    },
-    {
-      key: "gap", sliderId: "slGap", lblId: "lblGap", suffix: "%",
-      name: "6. Gap / Catalyst Guard", short: `Gap ${m.opening_gap_pct}%`,
-      val: `Gap ${m.opening_gap_pct}%${m.earnings_window_active ? " · EVENTO ACTIVO" : ""}`,
-      score: m.catalyst_score, ruleVal: applied.max_gap_pct,
-      min: 0.5, max: 10.0, step: 0.5, rulePrefix: "Bloquear si Gap >=",
-      breached: (state.enabledMetrics.gap && m.opening_gap_pct >= applied.max_gap_pct) || (state.enabledMetrics.earnings && m.earnings_window_active),
-    },
-  ];
-
-  const metricsEl = document.getElementById("metricsList");
-  metricsEl.innerHTML = items
-    .map((it) => {
-      const enabled = state.enabledMetrics[it.key];
-      const info = evalLiveMetricProb(it.key, it.ruleVal);
-      const gradCss = buildProbGradient(info.meta);
-      const thumbCol = zoneColorHex(info.zone);
-      const col = !enabled ? "#94a3b8" : it.breached || it.score >= 65 ? "#c92a2a" : it.score >= 40 ? "#b45309" : "#087f5b";
-      const proCls = it.key === "gap" ? "pro-only" : "";
-      const cls = `metric-card-row ${it.breached ? "breached" : ""} ${!enabled ? "disabled" : ""} ${proCls}`;
-      return `
-        <div class="${cls}">
-          <div class="m-head">
-            <label class="m-check-label">
-              <input type="checkbox" class="m-toggle" data-key="${it.key}" ${enabled ? "checked" : ""} />
-              <span>${it.name}</span>
-            </label>
-            <div class="m-head-right">
-              <strong>${it.val}</strong>
-            </div>
-          </div>
-          <div class="m-bar-bg">
-            <div class="m-bar-fill" style="width:${Math.min(100, Math.max(4, it.score))}%;background:${col}"></div>
-          </div>
-          <div class="m-editor-top-meta">
-            <span>${it.rulePrefix} <strong>${it.ruleVal}${it.suffix}</strong></span>
-            <span class="m-prob-chip zone-${info.zone}" data-mkey="${it.key}">Prob. suceso: ${Math.round(info.prob)}% · ${info.label}</span>
-          </div>
-          <div class="m-editor-row">
-            <input type="range" class="prob-range m-inline-range" data-mkey="${it.key}" data-slider="${it.sliderId}" data-lbl="${it.lblId}" data-suffix="${it.suffix}" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.ruleVal}" style="--grad:${gradCss};--thumb-color:${thumbCol};" ${!enabled ? "disabled" : ""} />
-            <input type="number" class="m-num-input m-inline-num" data-mkey="${it.key}" data-slider="${it.sliderId}" data-lbl="${it.lblId}" data-suffix="${it.suffix}" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.ruleVal}" ${!enabled ? "disabled" : ""} />
-            <span>${it.suffix}</span>
-          </div>
-        </div>`;
-    })
-    .join("");
-
-  metricsEl.querySelectorAll(".m-toggle").forEach((chk) => {
-    chk.addEventListener("change", (e) => {
-      state.enabledMetrics[e.target.dataset.key] = e.target.checked;
-      state.preset = "CUSTOM";
-      syncPresetButtons();
-      loadMarketAndSimulate(false);
-    });
-  });
-
-  const syncInlineMetric = (el, runSim) => {
-    const val = parseFloat(el.value);
-    if (isNaN(val)) return;
-    const mkey = el.dataset.mkey;
-    const sliderId = el.dataset.slider;
-    const lblId = el.dataset.lbl;
-    const suffix = el.dataset.suffix || "";
-    const ticketSlider = document.getElementById(sliderId);
-    const ticketLbl = document.getElementById(lblId);
-    if (ticketSlider) ticketSlider.value = val;
-    if (ticketLbl) ticketLbl.textContent = `${suffix ? val.toFixed(1) : Math.round(val)}${suffix}`;
-
-    const card = el.closest(".metric-card-row");
-    if (card) {
-      const sibling = el.type === "range" ? card.querySelector(".m-inline-num") : card.querySelector(".m-inline-range");
-      if (sibling) sibling.value = val;
-      const strongLbl = card.querySelector(".m-editor-top-meta strong");
-      if (strongLbl) strongLbl.textContent = `${suffix ? val.toFixed(1) : Math.round(val)}${suffix}`;
-    }
-
-    if (mkey) {
-      const rng = card ? card.querySelector(".m-inline-range") : el;
-      applyGradientToInput(rng, mkey, val);
-      if (ticketSlider) applyGradientToInput(ticketSlider, mkey, val);
-    }
-
-    state.preset = "CUSTOM";
-    syncPresetButtons();
-    if (runSim) loadMarketAndSimulate(false);
+  const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
   };
-
-  metricsEl.querySelectorAll(".m-inline-range").forEach((rng) => {
-    rng.addEventListener("input", (e) => syncInlineMetric(e.target, false));
-    rng.addEventListener("change", (e) => syncInlineMetric(e.target, true));
-  });
-  metricsEl.querySelectorAll(".m-inline-num").forEach((num) => {
-    num.addEventListener("change", (e) => syncInlineMetric(e.target, true));
-  });
-
-  const fl = document.getElementById("flagsList");
-  fl.innerHTML = m.triggered_flags.length
-    ? m.triggered_flags.map((f) => `<li><strong>ALERTA:</strong> ${f}</li>`).join("")
-    : `<li class="ok-flag"><strong>OK:</strong> Sin alertas de toxicidad. Movimiento ordenado apto para ejecutar la Limit Order.</li>`;
-
-  // 6. Notificación, Recibo MiFID II y OMS JSON
-  document.getElementById("notifTitle").textContent = data.client_notification.headline;
-  document.getElementById("notifBody").textContent = data.client_notification.body;
-  document.getElementById("notifEngine").textContent = `Motor: ${data.client_notification.generated_by}`;
-  document.getElementById("notifConfirmRow").classList.toggle("hidden", smart.status !== "PAUSED_CONFIRMATION");
-  document.getElementById("omsJsonPre").textContent = JSON.stringify(sim.b2b_webhook_payload, null, 2);
-
-  if (sim.audit_receipt) {
-    document.getElementById("receiptIdBadge").textContent = sim.audit_receipt.receipt_id;
-    document.getElementById("receiptHashLine").textContent = `MiFID II SHA-256: ${sim.audit_receipt.deterministic_sha256.slice(0, 32)}...`;
-  }
+  setTxt("mcVwap", `${m.vwap_distance_pct >= 0 ? "+" : ""}${m.vwap_distance_pct}%`);
+  setTxt("mcAbsorb", `${Math.round((m.absorption_ratio || 0) * 100)}% mecha`);
+  setTxt("mcVpin", `${Math.round((m.vpin_lite || 0) * 100)}%`);
+  setTxt("mcGap", `${m.opening_gap_pct}%`);
+  setTxt("mcSpread", `${m.spread_bps} bps`);
+  setTxt("mcImbal", `${m.order_book_imbalance >= 0 ? "+" : ""}${m.order_book_imbalance}`);
+  setTxt("omsJsonPre", JSON.stringify(sim.b2b_webhook_payload, null, 2));
 }
 
 function renderFillProbability(fp) {
@@ -1253,7 +1218,7 @@ async function runCopilot() {
     });
     const parsed = await resp.json();
     if (parsed.limit_price) document.getElementById("inputLimitPrice").value = Number(parsed.limit_price).toFixed(2);
-    state.protectionMode = parsed.protection_mode || "SMART_TRANCHES";
+    state.protectionMode = parsed.protection_mode || "ADAPTIVE_AUTO";
     state.preset = "CUSTOM";
     syncModeButtons();
     syncPresetButtons();
@@ -1310,7 +1275,22 @@ function syncProfileControlsFromState() {
   document.getElementById("lblPfMaxPos").textContent = `${Math.round(p.max_single_position_pct)}%`;
   document.getElementById("pfMaxSec").value = p.max_sector_weight_pct;
   document.getElementById("lblPfMaxSec").textContent = `${Math.round(p.max_sector_weight_pct)}%`;
+  const maxVolVal = p.max_portfolio_volatility_pct !== undefined ? p.max_portfolio_volatility_pct : 18.5;
+  const maxDdVal = p.max_drawdown_tolerance_pct !== undefined ? p.max_drawdown_tolerance_pct : 15.0;
+  const volEl = document.getElementById("pfMaxVol");
+  const ddEl = document.getElementById("pfMaxDd");
+  if (volEl) {
+    volEl.value = maxVolVal;
+    document.getElementById("lblPfMaxVol").textContent = `${Number(maxVolVal).toFixed(1)}%`;
+  }
+  if (ddEl) {
+    ddEl.value = maxDdVal;
+    document.getElementById("lblPfMaxDd").textContent = `${Math.round(maxDdVal)}%`;
+  }
   document.getElementById("pfCashInput").value = Math.round(state.portfolio.cash_usd);
+  document.querySelectorAll("#advisorProfileSeg .adv-prof-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.risk === p.risk_tolerance);
+  });
 
   const chipsWrap = document.getElementById("pfSectorsChips");
   chipsWrap.innerHTML = ALL_SECTORS.map((sec) => {
@@ -1339,20 +1319,39 @@ function bindPortfolioEvents() {
     p.target_annual_return_pct = parseFloat(document.getElementById("pfTargetRet").value);
     p.max_single_position_pct = parseFloat(document.getElementById("pfMaxPos").value);
     p.max_sector_weight_pct = parseFloat(document.getElementById("pfMaxSec").value);
+    if (document.getElementById("pfMaxVol")) {
+      p.max_portfolio_volatility_pct = parseFloat(document.getElementById("pfMaxVol").value);
+      document.getElementById("lblPfMaxVol").textContent = `${p.max_portfolio_volatility_pct.toFixed(1)}%`;
+    }
+    if (document.getElementById("pfMaxDd")) {
+      p.max_drawdown_tolerance_pct = parseFloat(document.getElementById("pfMaxDd").value);
+      document.getElementById("lblPfMaxDd").textContent = `${Math.round(p.max_drawdown_tolerance_pct)}%`;
+    }
     document.getElementById("lblPfTargetRet").textContent = `${p.target_annual_return_pct.toFixed(1)}%`;
     document.getElementById("lblPfMaxPos").textContent = `${Math.round(p.max_single_position_pct)}%`;
     document.getElementById("lblPfMaxSec").textContent = `${Math.round(p.max_sector_weight_pct)}%`;
+    document.querySelectorAll("#advisorProfileSeg .adv-prof-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.risk === p.risk_tolerance);
+    });
     savePortfolioAndRefresh();
   };
 
   ["pfRisk", "pfHorizon", "pfStyle"].forEach((id) => document.getElementById(id).addEventListener("change", onProfileChange));
-  ["pfTargetRet", "pfMaxPos", "pfMaxSec"].forEach((id) => {
-    document.getElementById(id).addEventListener("input", () => {
+  ["pfTargetRet", "pfMaxPos", "pfMaxSec", "pfMaxVol", "pfMaxDd"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
       document.getElementById("lblPfTargetRet").textContent = `${parseFloat(document.getElementById("pfTargetRet").value).toFixed(1)}%`;
       document.getElementById("lblPfMaxPos").textContent = `${Math.round(parseFloat(document.getElementById("pfMaxPos").value))}%`;
       document.getElementById("lblPfMaxSec").textContent = `${Math.round(parseFloat(document.getElementById("pfMaxSec").value))}%`;
+      if (document.getElementById("pfMaxVol")) {
+        document.getElementById("lblPfMaxVol").textContent = `${parseFloat(document.getElementById("pfMaxVol").value).toFixed(1)}%`;
+      }
+      if (document.getElementById("pfMaxDd")) {
+        document.getElementById("lblPfMaxDd").textContent = `${Math.round(parseFloat(document.getElementById("pfMaxDd").value))}%`;
+      }
     });
-    document.getElementById(id).addEventListener("change", onProfileChange);
+    el.addEventListener("change", onProfileChange);
   });
 
   document.getElementById("pfCashInput").addEventListener("change", (e) => {
@@ -1378,25 +1377,80 @@ function bindPortfolioEvents() {
     savePortfolioAndRefresh();
   });
 
-  // Botón combo 1 clic: aplica Smart Sizing + Protección calibrada al perfil de cartera
-  const applyPortfolioCombo = () => {
+  // Aplicar en 1 clic la receta completa del Asesor al Order Ticket (Tipo, Modo, Cantidad, Limit Price, TIF y 5 métricas)
+  const applyAdvisorRecipe = (includePriceAndTif = true) => {
     if (!state.lastImpact) return;
-    const rp = state.lastImpact.recommended_protection;
-    if (state.lastImpact.suggested_optimal_qty > 0 && state.lastImpact.suggested_optimal_qty < state.lastImpact.quantity) {
-      document.getElementById("inputQty").value = state.lastImpact.suggested_optimal_qty;
+    const adv = state.lastImpact.order_advisor;
+    if (!adv) return;
+
+    document.getElementById("inputQty").value = adv.recommended_qty;
+    if (includePriceAndTif && adv.recommended_limit_price > 0) {
+      document.getElementById("inputLimitPrice").value = Number(adv.recommended_limit_price).toFixed(2);
     }
-    if (rp) {
-      state.protectionMode = rp.recommended_mode || state.protectionMode;
-      state.preset = rp.recommended_preset || "AUTO_SIGMA";
-      state.portfolioTightening = rp.tightening_factor || 1.0;
-      syncModeButtons();
-      syncPresetButtons();
+    if (includePriceAndTif && adv.recommended_tif) {
+      document.getElementById("selectTif").value = adv.recommended_tif;
     }
+
+    state.protectionEnabled = true;
+    document.getElementById("chkShieldEnabled").checked = true;
+    document.getElementById("selectOrderType").value = "SMART_LIMIT";
+    document.getElementById("shieldControlsBody").classList.remove("hidden");
+
+    state.protectionMode = adv.recommended_mode;
+    state.preset = "CUSTOM";
+    syncModeButtons();
+    syncPresetButtons();
+
+    if (adv.recommended_rules) {
+      syncSlidersFromRules(adv.recommended_rules);
+      refreshAllTicketGradients();
+    }
+
+    // Asegurar las 5 métricas activas para la receta aplicada
+    ["velocity", "rvol", "atr", "rsi", "divergence"].forEach((k) => {
+      state.enabledMetrics[k] = true;
+      const chk = document.querySelector(`.t-m-toggle[data-key="${k}"]`);
+      if (chk) chk.checked = true;
+      const item = chk ? chk.closest(".sl-item") : null;
+      if (item) {
+        item.classList.remove("sl-disabled");
+        const rng = item.querySelector("input[type='range']");
+        if (rng) rng.disabled = false;
+      }
+    });
+
     updateEstTotal();
+    updateLiveDynamicPortfolioCharts();
+
+    const toast = document.getElementById("advAppliedToast");
+    if (toast) {
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 4500);
+    }
+    const box = document.getElementById("shieldPluginBox");
+    if (box) {
+      box.classList.remove("focus-pulse");
+      void box.offsetWidth;
+      box.classList.add("focus-pulse");
+    }
     loadMarketAndSimulate(false);
   };
-  document.getElementById("btnApplyOptimalTicket").addEventListener("click", applyPortfolioCombo);
-  document.getElementById("btnApplyOptimalFull").addEventListener("click", applyPortfolioCombo);
+
+  const btnAdv = document.getElementById("btnApplyAdvisorRecipe");
+  if (btnAdv) {
+    btnAdv.addEventListener("click", () => {
+      applyAdvisorRecipe(true);
+      activateSubtab("viewQuote");
+    });
+  }
+  document.getElementById("btnApplyOptimalTicket").addEventListener("click", () => {
+    applyAdvisorRecipe(true);
+    closePreTradePopup();
+  });
+  document.getElementById("btnApplyOptimalFull").addEventListener("click", () => {
+    applyAdvisorRecipe(true);
+    activateSubtab("viewQuote");
+  });
 }
 
 async function refreshPortfolioImpact() {
@@ -1413,6 +1467,9 @@ async function refreshPortfolioImpact() {
         side: state.side,
         quantity: qty,
         limit_price: limitPrice,
+        current_market_price: state.lastMarketPrice > 0 ? state.lastMarketPrice : limitPrice,
+        shield_protection_index: computeShieldProtectionIndex(),
+        earnings_window_active: state.lastEarningsActive,
         portfolio: state.portfolio,
         live_asset_vol_pct: state.lastAssetStats ? state.lastAssetStats.annual_vol_pct : null,
         live_asset_beta: state.lastAssetStats ? state.lastAssetStats.empirical_beta : null,
@@ -1425,6 +1482,284 @@ async function refreshPortfolioImpact() {
   } catch (e) {}
 }
 
+// ============================================================
+// 4 GRÁFICOS DINÁMICOS DE CARTERA CON BANDAS DE UMBRALES (SVG)
+// ============================================================
+function computeShieldProtectionIndex() {
+  if (!state.protectionEnabled) return 0.0;
+  const rules = getRulesPayload();
+  const modeBonus = {
+    ADAPTIVE_AUTO: 0.94,
+    INVALIDATE: 1.0,
+    SMART_TRANCHES: 0.90,
+    TRAILING_FLOOR: 0.88,
+    REQUIRE_CONFIRMATION: 0.90,
+    WAIT_FOR_BOUNCE: 0.86,
+  }[state.protectionMode] || 0.85;
+
+  // Cuanto más estrictas las reglas activas (mayor probabilidad de activarse ante caídas bruscas), mayor protección de cola
+  const activeProbs = [];
+  if (state.enabledMetrics.velocity) activeProbs.push(evalLiveMetricProb("velocity", rules.max_drop_pct).prob / 100.0);
+  if (state.enabledMetrics.rvol) activeProbs.push(evalLiveMetricProb("rvol", rules.max_rvol).prob / 100.0);
+  if (state.enabledMetrics.atr) activeProbs.push(evalLiveMetricProb("atr", rules.max_atr_multiple).prob / 100.0);
+  if (state.enabledMetrics.rsi) activeProbs.push(evalLiveMetricProb("rsi", rules.min_rsi).prob / 100.0);
+  if (state.enabledMetrics.divergence) activeProbs.push(evalLiveMetricProb("divergence", rules.max_benchmark_divergence_pct).prob / 100.0);
+
+  if (!activeProbs.length) return 0.05;
+  const avgStrictness = activeProbs.reduce((a, b) => a + b, 0) / activeProbs.length;
+  const coverage = Math.min(1.0, activeProbs.length / 5.0);
+  return Math.max(0.05, Math.min(1.0, Number((avgStrictness * coverage * modeBonus * 1.35).toFixed(3))));
+}
+
+function buildLiveDynamicBandsFromState() {
+  const imp = state.lastImpact;
+  if (!imp || !imp.dynamic_bands) return null;
+
+  const limitPrice = parseFloat(document.getElementById("inputLimitPrice").value || String(imp.limit_price));
+  const qty = parseFloat(document.getElementById("inputQty").value || String(imp.quantity));
+  if (!(limitPrice > 0) || !(qty > 0)) return imp.dynamic_bands;
+
+  const mktPx = state.lastMarketPrice > 0 ? state.lastMarketPrice : limitPrice;
+  const isBuy = state.side === "BUY";
+  const rawDisc = isBuy ? ((mktPx - limitPrice) / mktPx) * 100.0 : ((limitPrice - mktPx) / mktPx) * 100.0;
+  const entryDiscountPct = Math.max(-8.0, Math.min(15.0, rawDisc));
+  const shieldIdx = computeShieldProtectionIndex();
+
+  const b = imp.before;
+  const baseAfter = imp.after;
+  const nav = Math.max(1.0, b.total_nav_usd);
+  const oldVal = imp.quantity * imp.limit_price;
+  const newVal = qty * limitPrice;
+  const deltaWeight = ((newVal - oldVal) / nav) * 100.0 * (isBuy ? 1 : -1);
+
+  const afterWeight = Math.max(0.0, Math.min(95.0, imp.deltas.symbol_weight_after_pct + deltaWeight));
+  const posShare = Math.max(0.02, afterWeight / 100.0);
+  const scaleRatio = Math.max(0.2, Math.min(3.0, newVal / Math.max(1.0, oldVal)));
+
+  const baseDeltaRet = baseAfter.expected_return_pct - b.expected_return_pct;
+  const baseDeltaVol = baseAfter.volatility_pct - b.volatility_pct;
+  const baseDeltaBeta = baseAfter.beta - b.beta;
+
+  const entryRetBoost = (entryDiscountPct * 0.35 + shieldIdx * 1.45) * posShare;
+  const tailVolRelief = (shieldIdx * 3.8 + Math.max(0.0, entryDiscountPct) * 0.14) * posShare;
+  const tailBetaRelief = (shieldIdx * 0.16 + Math.max(0.0, entryDiscountPct) * 0.008) * posShare;
+
+  const adjRet = Number((b.expected_return_pct + baseDeltaRet * scaleRatio + entryRetBoost).toFixed(2));
+  const adjVol = Number(Math.max(2.0, b.volatility_pct + baseDeltaVol * scaleRatio - tailVolRelief).toFixed(2));
+  const adjBeta = Number(Math.max(0.1, b.beta + baseDeltaBeta * scaleRatio - tailBetaRelief).toFixed(2));
+
+  const tSteps = [0.0, 0.25, 0.5, 0.75, 1.0];
+  const bandRelax = 1.28 - 0.56 * shieldIdx;
+  const assetVol = imp.asset_vol || 30.0;
+  const driftW = ((imp.asset_exp_ret || 12.0) - adjRet) / 100.0;
+
+  const wProj = [], wLo = [], wHi = [];
+  const rBase = [], rProj = [], rLo = [], rHi = [];
+  const bProj = [], bLo = [], bHi = [];
+  const vProj = [], vLo = [], vHi = [];
+
+  tSteps.forEach((t) => {
+    // 1. Peso
+    const wm = afterWeight * (1.0 + driftW * t * 0.55);
+    const wsp = Math.max(0.35, afterWeight * (assetVol / 100.0) * Math.sqrt(Math.max(0.04, t)) * 0.38 * bandRelax);
+    wProj.push(Number(wm.toFixed(2)));
+    wLo.push(Number(Math.max(0, wm - wsp).toFixed(2)));
+    wHi.push(Number(Math.min(100, wm + wsp).toFixed(2)));
+
+    // 2. Rentabilidad Esperada
+    const rb = b.expected_return_pct * (0.35 + 0.65 * t);
+    const rp = adjRet * (0.35 + 0.65 * t);
+    const upR = Math.max(0.4, adjVol * 0.28 * Math.sqrt(Math.max(0.05, t)));
+    const dnR = Math.max(0.4, adjVol * 0.34 * Math.sqrt(Math.max(0.05, t)) * bandRelax);
+    rBase.push(Number(rb.toFixed(2)));
+    rProj.push(Number(rp.toFixed(2)));
+    rLo.push(Number((rp - dnR).toFixed(2)));
+    rHi.push(Number((rp + upR).toFixed(2)));
+
+    // 3. Beta
+    const bm = b.beta + (adjBeta - b.beta) * (0.55 + 0.45 * t);
+    const bsp = Math.max(0.03, (0.05 + 0.14 * posShare) * Math.sqrt(Math.max(0.08, t)) * bandRelax);
+    bProj.push(Number(bm.toFixed(2)));
+    bLo.push(Number(Math.max(0.1, bm - bsp * 0.85).toFixed(2)));
+    bHi.push(Number((bm + bsp).toFixed(2)));
+
+    // 4. Volatilidad
+    const vm = b.volatility_pct + (adjVol - b.volatility_pct) * (0.55 + 0.45 * t);
+    const vDn = Math.max(0.4, adjVol * 0.11 * Math.sqrt(Math.max(0.08, t)));
+    const vUp = Math.max(0.5, adjVol * 0.16 * Math.sqrt(Math.max(0.08, t)) * bandRelax);
+    vProj.push(Number(vm.toFixed(2)));
+    vLo.push(Number(Math.max(1.0, vm - vDn).toFixed(2)));
+    vHi.push(Number((vm + vUp).toFixed(2)));
+  });
+
+  const src = imp.dynamic_bands;
+  return {
+    horizons: src.horizons,
+    entry_discount_pct: Number(entryDiscountPct.toFixed(2)),
+    shield_protection_index: shieldIdx,
+    adjusted_after: { expected_return_pct: adjRet, volatility_pct: adjVol, beta: adjBeta, weight_pct: Number(afterWeight.toFixed(1)) },
+    weight: { ...src.weight, projected: wProj, band_low: wLo, band_high: wHi },
+    expected_return: { ...src.expected_return, baseline: rBase, projected: rProj, band_low: rLo, band_high: rHi },
+    beta: { ...src.beta, projected: bProj, band_low: bLo, band_high: bHi },
+    volatility: { ...src.volatility, projected: vProj, band_low: vLo, band_high: vHi },
+  };
+}
+
+function renderSingleBandChartCard(chartKey, series, horizons, highlightKey) {
+  const W = 310;
+  const H = 112;
+  const padL = 34;
+  const padR = 14;
+  const padT = 14;
+  const padB = 20;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const allVals = [
+    ...series.baseline,
+    ...series.projected,
+    ...series.band_low,
+    ...series.band_high,
+    series.threshold,
+  ];
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const span = Math.max(0.25, rawMax - rawMin);
+  const yMin = rawMin - span * 0.16;
+  const yMax = rawMax + span * 0.18;
+
+  const xAt = (i) => padL + (i / Math.max(1, horizons.length - 1)) * plotW;
+  const yAt = (v) => padT + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+  const endVal = series.projected[series.projected.length - 1];
+  const endLo = series.band_low[series.band_low.length - 1];
+  const endHi = series.band_high[series.band_high.length - 1];
+  const isMaxCap = series.threshold_dir === "max";
+  const breached = isMaxCap ? endVal > series.threshold : endVal < series.threshold;
+  const bandTouchesCap = isMaxCap ? endHi > series.threshold : endLo < series.threshold;
+
+  const strokeCol = breached ? "#c92a2a" : !isMaxCap && endVal >= series.threshold ? "#087f5b" : "#1d59c9";
+  const bandFill = breached
+    ? "rgba(201, 42, 42, 0.14)"
+    : !isMaxCap && endVal >= series.threshold
+      ? "rgba(8, 127, 91, 0.14)"
+      : "rgba(29, 89, 201, 0.14)";
+  const pillCls = breached ? "zone-red" : bandTouchesCap ? "zone-amber" : "zone-green";
+
+  // Zona sombreada del umbral (alerta si supera máximo; zona meta verde si supera mínimo)
+  const thY = yAt(series.threshold);
+  const thZoneY = padT;
+  const thZoneH = Math.max(0, thY - padT);
+  const thZoneFill = isMaxCap ? "rgba(201, 42, 42, 0.07)" : "rgba(8, 127, 91, 0.08)";
+  const thLineCol = isMaxCap ? "#c92a2a" : "#087f5b";
+
+  // Polígono de banda esperada (band_high izq->der + band_low der->izq)
+  const polyPts = [
+    ...series.band_high.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`),
+    ...series.band_low
+      .slice()
+      .reverse()
+      .map((v, ri) => {
+        const idx = series.band_low.length - 1 - ri;
+        return `${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)}`;
+      }),
+  ].join(" ");
+
+  const linePath = (arr) =>
+    arr.map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
+
+  const yTicks = [yMin + (yMax - yMin) * 0.15, (yMin + yMax) / 2, yMax - (yMax - yMin) * 0.12];
+  const fmtV = (v) => (series.unit === "%" ? `${v.toFixed(1)}%` : v.toFixed(2));
+
+  const hlCls = highlightKey === chartKey ? "chart-highlight" : "";
+  const statusTxt = isMaxCap
+    ? breached
+      ? `Supera ${series.threshold_label}`
+      : `Dentro de ${series.threshold_label}`
+    : breached
+      ? `Bajo ${series.threshold_label}`
+      : `Cumple ${series.threshold_label}`;
+
+  return `
+    <div class="pf-band-card ${hlCls}" data-chart-key="${chartKey}">
+      <div class="pf-band-head">
+        <span class="pf-band-title">${series.title}</span>
+        <span class="pf-band-range-pill ${pillCls}">Rango: ${fmtV(endLo)} – ${fmtV(endHi)}</span>
+      </div>
+      <svg class="pf-band-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.title}">
+        <rect x="${padL}" y="${thZoneY}" width="${plotW}" height="${thZoneH.toFixed(1)}" fill="${thZoneFill}" />
+        ${yTicks
+          .map((tv) => {
+            const ty = yAt(tv).toFixed(1);
+            return `
+              <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#eef2f6" stroke-width="1" />
+              <text x="${padL - 4}" y="${(Number(ty) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#64748b">${fmtV(tv)}</text>`;
+          })
+          .join("")}
+        <line x1="${padL}" y1="${thY.toFixed(1)}" x2="${W - padR}" y2="${thY.toFixed(1)}" stroke="${thLineCol}" stroke-width="1.2" stroke-dasharray="4 3" />
+        <text x="${W - padR - 2}" y="${Math.max(10, thY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="700" fill="${thLineCol}">${series.threshold_label}</text>
+        <polygon points="${polyPts}" fill="${bandFill}" />
+        <path d="${linePath(series.band_high)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.32" stroke-width="1" />
+        <path d="${linePath(series.band_low)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.32" stroke-width="1" />
+        <path d="${linePath(series.baseline)}" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="3 3" />
+        <path d="${linePath(series.projected)}" fill="none" stroke="${strokeCol}" stroke-width="2.1" />
+        ${series.projected
+          .map(
+            (v, i) =>
+              `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="${i === series.projected.length - 1 ? 3.4 : 2.1}" fill="#ffffff" stroke="${strokeCol}" stroke-width="1.8"><title>${horizons[i]}: ${fmtV(v)} (Rango ${fmtV(series.band_low[i])} – ${fmtV(series.band_high[i])})</title></circle>`
+          )
+          .join("")}
+        ${horizons
+          .map(
+            (lbl, i) =>
+              `<text x="${xAt(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#64748b">${lbl}</text>`
+          )
+          .join("")}
+      </svg>
+      <div class="pf-band-foot">
+        <span>Actual: <strong>${fmtV(series.baseline[series.baseline.length - 1])}</strong> → Proyectado: <strong style="color:${strokeCol}">${fmtV(endVal)}</strong></span>
+        <span>${statusTxt}</span>
+      </div>
+    </div>`;
+}
+
+function renderDynamicBandCharts(bands, highlightKey = null) {
+  if (!bands) return;
+  const keys = ["weight", "expected_return", "beta", "volatility"];
+  const html = keys
+    .map((k) => (bands[k] ? renderSingleBandChartCard(k, bands[k], bands.horizons || ["Hoy", "3M", "6M", "9M", "12M"], highlightKey) : ""))
+    .join("");
+  const ticketWrap = document.getElementById("ticketDynamicCharts");
+  if (ticketWrap) ticketWrap.innerHTML = html;
+  const pfWrap = document.getElementById("pfDynamicCharts");
+  if (pfWrap) pfWrap.innerHTML = html;
+}
+
+function updateLiveDynamicPortfolioCharts(highlightKey = null) {
+  const liveBands = buildLiveDynamicBandsFromState();
+  if (!liveBands) return;
+  renderDynamicBandCharts(liveBands, highlightKey);
+
+  // Mantener también sincronizados los 4 KPI del ticket en tiempo real
+  const imp = state.lastImpact;
+  if (imp && liveBands.adjusted_after) {
+    const b = imp.before;
+    const adj = liveBands.adjusted_after;
+    const dRet = Number((adj.expected_return_pct - b.expected_return_pct).toFixed(2));
+    const rSign = dRet >= 0 ? "+" : "";
+    document.getElementById("tiWeightVal").textContent = `${imp.deltas.symbol_weight_before_pct.toFixed(1)}% → ${adj.weight_pct.toFixed(1)}%`;
+    document.getElementById("tiRetVal").textContent = `${b.expected_return_pct}% → ${adj.expected_return_pct}% (${rSign}${dRet}%)`;
+    document.getElementById("tiBetaVal").textContent = `${b.beta.toFixed(2)} → ${adj.beta.toFixed(2)}`;
+    document.getElementById("tiVolVal").textContent = `${b.volatility_pct}% → ${adj.volatility_pct}%`;
+    const ptSub = document.getElementById("ptModalSub");
+    if (ptSub) {
+      const qLive = parseFloat(document.getElementById("inputQty").value || String(imp.quantity));
+      const pLive = parseFloat(document.getElementById("inputLimitPrice").value || String(imp.limit_price));
+      ptSub.textContent = `${state.side} ${qLive} ${state.symbol} @ $${pLive.toFixed(2)} (~$${Math.round(qLive * pLive).toLocaleString("en-US")}) · Ajusta cantidad, precio o velocidad para ver moverse las bandas en vivo`;
+    }
+  }
+}
+
 function renderPortfolioImpact(imp) {
   const b = imp.before;
   const a = imp.after;
@@ -1433,18 +1768,42 @@ function renderPortfolioImpact(imp) {
 
   const pillCls = imp.fit_tone === "green" ? "pill-green" : imp.fit_tone === "amber" ? "pill-amber" : "pill-red";
   const tiFit = document.getElementById("tiFitPill");
-  tiFit.textContent = `Fit ${imp.fit_score}/100`;
-  tiFit.className = `pill ${pillCls}`;
+  if (tiFit) {
+    tiFit.textContent = `Fit ${imp.fit_score}/100`;
+    tiFit.className = `pill ${pillCls}`;
+  }
+  const trigFit = document.getElementById("ptTriggerFitPill");
+  if (trigFit) {
+    trigFit.textContent = `Fit ${imp.fit_score}/100`;
+    trigFit.className = `pill ${pillCls}`;
+  }
+  const ptSub = document.getElementById("ptModalSub");
+  if (ptSub) {
+    ptSub.textContent = `${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)} (~$${imp.order_value_usd.toLocaleString("en-US")}) · Ajusta cantidad, precio o velocidad para ver moverse las bandas en vivo`;
+  }
+  const pfPill = document.getElementById("pfActiveOrderPill");
+  if (pfPill) {
+    pfPill.textContent = `Orden conectada: ${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)}`;
+  }
 
   const miniBadge = document.getElementById("fitMiniBadge");
   if (miniBadge) miniBadge.textContent = `${imp.fit_score}`;
 
+  const adjAfter = imp.dynamic_bands && imp.dynamic_bands.adjusted_after ? imp.dynamic_bands.adjusted_after : a;
+  const adjRetDelta = Number((adjAfter.expected_return_pct - b.expected_return_pct).toFixed(2));
   document.getElementById("tiSymLbl").textContent = imp.symbol;
   document.getElementById("tiWeightVal").textContent = `${d.symbol_weight_before_pct.toFixed(1)}% → ${d.symbol_weight_after_pct.toFixed(1)}%`;
-  const rSign = d.expected_return_delta_pct >= 0 ? "+" : "";
-  document.getElementById("tiRetVal").textContent = `${b.expected_return_pct}% → ${a.expected_return_pct}% (${rSign}${d.expected_return_delta_pct}%)`;
-  document.getElementById("tiBetaVal").textContent = `${b.beta.toFixed(2)} → ${a.beta.toFixed(2)}`;
-  document.getElementById("tiVolVal").textContent = `${b.volatility_pct}% → ${a.volatility_pct}%`;
+  const rSign = adjRetDelta >= 0 ? "+" : "";
+  document.getElementById("tiRetVal").textContent = `${b.expected_return_pct}% → ${adjAfter.expected_return_pct}% (${rSign}${adjRetDelta}%)`;
+  document.getElementById("tiBetaVal").textContent = `${b.beta.toFixed(2)} → ${adjAfter.beta.toFixed(2)}`;
+  document.getElementById("tiVolVal").textContent = `${b.volatility_pct}% → ${adjAfter.volatility_pct}%`;
+
+  if (imp.dynamic_bands) {
+    renderDynamicBandCharts(imp.dynamic_bands);
+  }
+  if (imp.order_advisor) {
+    renderOrderAdvisor(imp);
+  }
 
   const showCombo = imp.side === "BUY" && rp && rp.needs_adjustment;
   const sizingRow = document.getElementById("tiSizingRow");
@@ -1656,4 +2015,416 @@ async function loadAuditLog() {
         </tbody>
       </table>`;
   } catch (e) {}
+}
+
+
+// ============================================================
+// RENDERIZADOR DEL ASESOR PRESCRIPTIVO DE ORDEN SEGÚN CARTERA
+// ============================================================
+function renderOrderAdvisor(imp) {
+  const adv = imp.order_advisor;
+  if (!adv) return;
+  const ps = adv.profile_snapshot || {};
+  const r = adv.recommended_rules || {};
+
+  document.querySelectorAll("#advisorProfileSeg .adv-prof-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.risk === ps.risk_tolerance);
+  });
+
+  const goalsEl = document.getElementById("advGoalsStrip");
+  if (goalsEl) {
+    goalsEl.innerHTML =
+      `Tus objetivos: <strong>Máx. Vol ${ps.max_vol_pct}%</strong> · ` +
+      `<strong>Peso máx. ${Math.round(ps.max_single_pct)}%</strong> · ` +
+      `<strong>Meta ${Number(ps.target_return_pct).toFixed(1)}%/año</strong> · ` +
+      `<strong>Drawdown ≤${Math.round(ps.max_drawdown_pct)}%</strong>`;
+  }
+
+  document.getElementById("advArchetypeTag").textContent = adv.archetype_tag;
+  document.getElementById("advArchetypeTitle").textContent = adv.archetype_title;
+  document.getElementById("advRecMode").textContent = `Smart Limit · ${adv.recommended_mode_label}`;
+  const estVal = Math.round(adv.recommended_qty * adv.recommended_limit_price);
+  document.getElementById("advRecQty").textContent = `${adv.recommended_qty} acc. (~$${estVal.toLocaleString("en-US")})`;
+  const dirSign = imp.side === "BUY" ? "-" : "+";
+  document.getElementById("advRecPriceTif").textContent = `$${Number(adv.recommended_limit_price).toFixed(2)} (${dirSign}${adv.entry_discount_pct}%) · ${adv.recommended_tif}`;
+
+  const hEl = document.getElementById("advVolHeadroom");
+  const hr = Number(adv.vol_headroom_pct || 0);
+  hEl.textContent = `${hr >= 0 ? "+" : ""}${hr.toFixed(1)}% hasta techo ${ps.max_vol_pct}%`;
+  hEl.className = hr < 1.0 ? "txt-red" : hr < 2.5 ? "" : "txt-green";
+
+  const chipsEl = document.getElementById("advRulesChips");
+  if (chipsEl) {
+    chipsEl.innerHTML = [
+      `Velocidad ≤ ${r.max_drop_pct}%`,
+      `RVOL ≤ ${r.max_rvol}x`,
+      `ATR ≤ ${r.max_atr_multiple}x`,
+      `RSI ≥ ${r.min_rsi}`,
+      `Divergencia ≤ ${r.max_benchmark_divergence_pct}%`,
+    ]
+      .map((txt) => `<span class="adv-rule-chip">${txt}</span>`)
+      .join("");
+  }
+
+  const reasonsEl = document.getElementById("advReasonsList");
+  if (reasonsEl) {
+    reasonsEl.innerHTML = (adv.reasons || []).map((txt) => `<li>${txt}</li>`).join("");
+  }
+}
+
+
+// ============================================================
+// LIVE LAB: ALPACA PAPER TRADING & BENCHMARK HISTÓRICO REAL
+// ============================================================
+function bindLiveLabEvents() {
+  const navLab = document.getElementById("navLiveLab");
+  if (navLab) {
+    navLab.addEventListener("click", (e) => {
+      e.preventDefault();
+      activateSubtab("viewLiveLab");
+    });
+  }
+  const btnBack = document.getElementById("btnBackTradeFromLab");
+  if (btnBack) {
+    btnBack.addEventListener("click", () => activateSubtab("viewQuote"));
+  }
+
+  const btnConnect = document.getElementById("btnConnectAlpaca");
+  if (btnConnect) {
+    btnConnect.addEventListener("click", async () => {
+      const apiKey = (document.getElementById("inpAlpacaKey").value || "").trim();
+      const apiSecret = (document.getElementById("inpAlpacaSecret").value || "").trim();
+      const msgEl = document.getElementById("alpacaConnectMsg");
+      if (!apiKey || !apiSecret) {
+        msgEl.textContent = "Introduce tanto tu API Key ID como tu Secret Key de Alpaca Paper Trading.";
+        return;
+      }
+      btnConnect.disabled = true;
+      btnConnect.textContent = "Conectando...";
+      try {
+        const resp = await fetch("/api/v1/alpaca/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: apiKey, api_secret: apiSecret, persist: true }),
+        });
+        const data = await resp.json();
+        renderAlpacaStatus(data);
+      } catch (err) {
+        msgEl.textContent = `Error conectando con Alpaca: ${err}`;
+      } finally {
+        btnConnect.disabled = false;
+        btnConnect.textContent = "Conectar Alpaca Paper";
+      }
+    });
+  }
+
+  const btnDisc = document.getElementById("btnDisconnectAlpaca");
+  if (btnDisc) {
+    btnDisc.addEventListener("click", async () => {
+      await fetch("/api/v1/alpaca/disconnect", { method: "POST" });
+      document.getElementById("inpAlpacaKey").value = "";
+      document.getElementById("inpAlpacaSecret").value = "";
+      loadAlpacaStatus();
+    });
+  }
+
+  const btnCreate = document.getElementById("btnCreateShadowOrder");
+  if (btnCreate) {
+    btnCreate.addEventListener("click", async () => {
+      const sym = (document.getElementById("labSym").value || "NVDA").trim().toUpperCase();
+      const side = document.getElementById("labSide").value || "BUY";
+      const qty = parseFloat(document.getElementById("labQty").value || "10");
+      const px = parseFloat(document.getElementById("labLimitPx").value || "100");
+      const mode = document.getElementById("labMode").value || "SMART_TRANCHES";
+      btnCreate.disabled = true;
+      btnCreate.textContent = "Registrando...";
+      try {
+        const resp = await fetch("/api/v1/alpaca/shadow-orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: sym,
+            side,
+            quantity: qty,
+            limit_price: px,
+            protection_mode: mode,
+            preset: "AUTO_SIGMA",
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderShadowOrders(data.orders || [], data.summary || {});
+        }
+      } finally {
+        btnCreate.disabled = false;
+        btnCreate.textContent = "Lanzar Experimento A/B";
+      }
+    });
+  }
+
+  const btnPoll = document.getElementById("btnPollShadowOrders");
+  if (btnPoll) {
+    btnPoll.addEventListener("click", async () => {
+      btnPoll.disabled = true;
+      btnPoll.textContent = "Evaluando...";
+      try {
+        const resp = await fetch("/api/v1/alpaca/shadow-orders/poll", { method: "POST" });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderShadowOrders(data.orders || [], data.summary || {});
+        }
+      } finally {
+        btnPoll.disabled = false;
+        btnPoll.textContent = "Evaluar Órdenes Ahora";
+      }
+    });
+  }
+
+  const btnRunBmk = document.getElementById("btnRunBenchmark");
+  if (btnRunBmk) {
+    btnRunBmk.addEventListener("click", async () => {
+      const msgEl = document.getElementById("benchmarkStatusMsg");
+      btnRunBmk.disabled = true;
+      btnRunBmk.textContent = "Descargando 2 años reales...";
+      msgEl.textContent = "Ejecutando backtest masivo sobre 20 acciones reales de EE.UU. (2 años de velas diarias + QQQ, sin sesgo de futuro)... puede tardar 10-20 segundos.";
+      try {
+        const resp = await fetch("/api/v1/benchmark/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notional_per_order_usd: 10000 }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderBenchmarkSummary(data.summary);
+        } else {
+          msgEl.textContent = "Error ejecutando el benchmark histórico.";
+        }
+      } catch (err) {
+        msgEl.textContent = `Error de red ejecutando benchmark: ${err}`;
+      } finally {
+        btnRunBmk.disabled = false;
+        btnRunBmk.textContent = "Ejecutar Benchmark Real";
+      }
+    });
+  }
+}
+
+async function loadAlpacaStatus() {
+  try {
+    const resp = await fetch("/api/v1/alpaca/status");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderAlpacaStatus(data);
+  } catch (e) {}
+}
+
+function renderAlpacaStatus(data) {
+  const pill = document.getElementById("alpacaStatusPill");
+  const strip = document.getElementById("alpacaAccountStrip");
+  const msgEl = document.getElementById("alpacaConnectMsg");
+  const btnDisc = document.getElementById("btnDisconnectAlpaca");
+  if (!pill) return;
+
+  if (data.connected && data.account) {
+    const a = data.account;
+    const c = data.clock || {};
+    pill.textContent = "ALPACA PAPER CONECTADO";
+    pill.className = "pill pill-green";
+    strip.classList.remove("hidden");
+    if (btnDisc) btnDisc.classList.remove("hidden");
+    document.getElementById("alpEquity").textContent = `$${Number(a.equity).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+    document.getElementById("alpAccountNum").textContent = `Cuenta ${a.account_number || ""} · ${a.status || "ACTIVE"}`;
+    document.getElementById("alpCash").textContent = `$${Number(a.buying_power).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+    document.getElementById("alpClockLbl").textContent = c.is_open ? "NYSE/NASDAQ: ABIERTO" : "NYSE/NASDAQ: CERRADO (fuera de horario)";
+    msgEl.textContent = "Conexión en vivo verificada contra paper-api.alpaca.markets. Las órdenes aprobadas por ShieldOrder se enrutan a tu cuenta Paper Trading.";
+  } else {
+    pill.textContent = data.mode === "AUTH_ERROR" ? "CLAVES INVÁLIDAS" : "DESCONECTADO";
+    pill.className = data.mode === "AUTH_ERROR" ? "pill pill-red" : "pill pill-amber";
+    strip.classList.add("hidden");
+    if (btnDisc) btnDisc.classList.add("hidden");
+    msgEl.textContent = data.message || "Conecta tus claves gratuitas de Alpaca Paper Trading en app.alpaca.markets.";
+  }
+  if (data.shadow_summary) {
+    updateShadowSummaryKpis(data.shadow_summary);
+  }
+}
+
+function updateShadowSummaryKpis(s) {
+  const elC = document.getElementById("alpShadowCount");
+  if (elC) elC.textContent = String(s.total_shadow_orders || 0);
+  const elR = document.getElementById("alpRoutedCount");
+  if (elR) elR.textContent = `${s.alpaca_orders_routed || 0} enrutadas a Alpaca · ${s.protected_events_count || 0} protegidas`;
+  const elS = document.getElementById("alpTotalSaved");
+  if (elS) {
+    const val = Number(s.total_capital_saved_usd || 0);
+    elS.textContent = `${val >= 0 ? "+" : ""}$${val.toFixed(2)}`;
+  }
+  const elV = document.getElementById("alpAvgVolPres");
+  if (elV) elV.textContent = `Vol. preservado bróker: ${s.avg_broker_volume_preserved_pct || 100}%`;
+}
+
+async function loadShadowOrders() {
+  try {
+    const resp = await fetch("/api/v1/alpaca/shadow-orders");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderShadowOrders(data.orders || [], data.summary || {});
+  } catch (e) {}
+}
+
+function renderShadowOrders(orders, summary) {
+  updateShadowSummaryKpis(summary || {});
+  const wrap = document.getElementById("shadowOrdersTableWrap");
+  if (!wrap) return;
+  if (!orders.length) {
+    wrap.innerHTML = `<p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba para compararla en tiempo real contra Alpaca.</p>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table class="orders-table">
+      <thead>
+        <tr>
+          <th>ID</th><th>Activo</th><th>Límite / Mercado</th><th>Modo</th><th>Estado ShieldOrder</th>
+          <th>Alpaca OMS</th><th>Toxicidad</th><th>Ahorro A/B ($)</th><th>Vol. Bróker</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${orders
+          .map((o) => {
+            const saved = Number(o.capital_saved_usd || 0);
+            const savedCls = saved > 0 ? "txt-green" : saved < 0 ? "txt-red" : "";
+            const stCls =
+              o.status === "BLOCKED_BY_SHIELD" || o.status === "ARMED_SHIELD"
+                ? "pill-amber"
+                : o.status.includes("FILLED") || o.status.includes("EXECUTED")
+                ? "pill-green"
+                : "pill-slate";
+            return `
+              <tr>
+                <td><code>${o.order_id}</code></td>
+                <td><strong>${o.symbol}</strong> (${o.side} ${o.quantity})</td>
+                <td>$${Number(o.limit_price).toFixed(2)} / <small>$${o.last_market_price ? Number(o.last_market_price).toFixed(2) : "--"}</small></td>
+                <td>${o.protection_mode}</td>
+                <td><span class="pill ${stCls}">${o.status}</span><br><small class="muted-sm">${o.status_note || ""}</small></td>
+                <td><code>${o.alpaca_order_id ? o.alpaca_order_id.slice(0, 10) : (o.alpaca_order_status || "SYNTHETIC")}</code></td>
+                <td>${o.toxicity_at_touch != null ? `${o.toxicity_at_touch}/100` : "--"}</td>
+                <td class="${savedCls}"><strong>${saved >= 0 ? "+" : ""}$${saved.toFixed(2)}</strong></td>
+                <td><strong>${o.broker_volume_preserved_pct}%</strong></td>
+                <td><button class="ib-btn-outline-sm lab-del-shadow" data-id="${o.order_id}">X</button></td>
+              </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
+
+  wrap.querySelectorAll(".lab-del-shadow").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      const id = e.target.dataset.id;
+      const resp = await fetch(`/api/v1/alpaca/shadow-orders/${id}`, { method: "DELETE" });
+      if (resp.ok) {
+        const data = await resp.json();
+        renderShadowOrders(data.orders || [], data.summary || {});
+      }
+    });
+  });
+}
+
+async function loadLatestBenchmark() {
+  try {
+    const resp = await fetch("/api/v1/benchmark/latest");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.has_data && data.summary) {
+      renderBenchmarkSummary(data.summary);
+    } else {
+      document.getElementById("benchmarkStatusMsg").textContent =
+        "Aún no hay ningún estudio guardado. Pulsa 'Ejecutar Benchmark Real' para descargar 2 años de datos reales de 20 acciones y calcular las métricas.";
+    }
+  } catch (e) {}
+}
+
+function renderBenchmarkSummary(s) {
+  if (!s) return;
+  document.getElementById("benchmarkResultsWrap").classList.remove("hidden");
+  document.getElementById("benchmarkStatusMsg").textContent =
+    `Run ${s.run_id} · Generado ${s.generated_at_utc} (${s.elapsed_seconds}s) · ${s.universe_size} acciones reales (${s.period}) · Nocional $${Number(s.notional_per_order_usd).toLocaleString("en-US")}/orden.`;
+
+  const g = s.headline_gains || {};
+  document.getElementById("bmkTotalOrders").textContent = `${s.total_orders_tested.toLocaleString("en-US")} órdenes`;
+  document.getElementById("bmkTouchesLbl").textContent = `${s.total_touches} toques reales · ${s.toxic_events_detected} eventos tóxicos (${s.toxic_event_rate_pct}%)`;
+
+  const bestProSaved = Math.max(g.total_saved_tranches_usd || 0, g.total_saved_trail_usd || 0);
+  document.getElementById("bmkSavedPro").textContent = `${bestProSaved >= 0 ? "+" : ""}$${bestProSaved.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
+  document.getElementById("bmkSavedInv").textContent = `Tramos: ${g.total_saved_tranches_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_tranches_usd)} · Suelo: ${g.total_saved_trail_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_trail_usd)} · Invalidar: ${g.total_saved_invalidate_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_invalidate_usd)}`;
+
+  const bestAlpha = Math.max(g.tranche_alpha_20d_toxic_pct || 0, g.trail_alpha_20d_toxic_pct || 0);
+  document.getElementById("bmkAlpha20d").textContent = `${bestAlpha >= 0 ? "+" : ""}${bestAlpha.toFixed(2)}%`;
+  document.getElementById("bmkDdRed").textContent = `Mejora Max Drawdown: Tramos ${g.dd_reduction_tranches_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_tranches_toxic_pct}% · Suelo ${g.dd_reduction_trail_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_trail_toxic_pct}%`;
+
+  document.getElementById("bmkVolPres").textContent = `${g.broker_volume_preserved_tranches_pct}% / ${g.broker_volume_preserved_trail_pct}%`;
+  document.getElementById("bmkPrecision").textContent = `Precisión caída tóxica: ${s.toxic_detection_precision_pct}% (Falsos pos.: ${s.false_positive_rate_pct}%)`;
+
+  const buildCompTable = (comp) => {
+    const rows = [
+      ["Limit Estándar (Ciega)", comp.standard],
+      ["ShieldOrder · Tramos Adaptativos", comp.smart_tranches],
+      ["ShieldOrder · Suelo Dinámico", comp.trailing_floor],
+      ["ShieldOrder · Invalidar Orden", comp.invalidate],
+    ];
+    return `
+      <table class="orders-table">
+        <thead>
+          <tr><th>Estrategia</th><th>Ret. 10d</th><th>Ret. 20d</th><th>Max DD</th><th>Sharpe</th><th>Ahorro ($)</th><th>Vol. Bróker</th></tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map(
+              ([name, m], idx) => `
+            <tr style="${idx === 1 || idx === 2 ? "background:#f0fdf4;" : ""}">
+              <td><strong>${name}</strong></td>
+              <td>${m.avg_ret_10d_pct >= 0 ? "+" : ""}${m.avg_ret_10d_pct}%</td>
+              <td><strong>${m.avg_ret_20d_pct >= 0 ? "+" : ""}${m.avg_ret_20d_pct}%</strong></td>
+              <td class="txt-red">${m.avg_max_dd_pct}%</td>
+              <td>${m.sharpe_20d}</td>
+              <td class="${m.total_saved_usd >= 0 ? "txt-green" : "txt-red"}"><strong>${m.total_saved_usd >= 0 ? "+" : ""}$${Math.round(m.total_saved_usd).toLocaleString("en-US")}</strong></td>
+              <td><strong>${m.avg_vol_preserved_pct}%</strong></td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`;
+  };
+
+  document.getElementById("bmkToxicCompWrap").innerHTML = buildCompTable(s.toxic_events_comparison);
+  document.getElementById("bmkOverallCompWrap").innerHTML = buildCompTable(s.overall_comparison);
+
+  const cases = s.top_saved_cases || [];
+  document.getElementById("bmkTopCasesWrap").innerHTML = `
+    <table class="orders-table">
+      <thead>
+        <tr>
+          <th>Fecha</th><th>Ticker</th><th>Sector</th><th>Limit / Fill Std</th><th>Fill Tramos / Suelo</th>
+          <th>Toxicidad</th><th>Max DD Std</th><th>Ahorro Tramos</th><th>Ahorro Suelo</th><th>Ahorro Invalidar</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${cases
+          .map(
+            (c) => `
+          <tr>
+            <td>${c.touch_date}</td>
+            <td><strong>${c.symbol}</strong></td>
+            <td>${c.sector}</td>
+            <td>$${c.limit_price} / $${c.std_fill_price}</td>
+            <td>${c.tranche_fill_price ? `$${c.tranche_fill_price}` : "No fill"} / ${c.trail_fill_price ? `$${c.trail_fill_price}` : "No fill"}</td>
+            <td><strong>${c.toxicity_score}/100</strong></td>
+            <td class="txt-red">${c.std_max_dd_pct}%</td>
+            <td class="txt-green"><strong>+$${Math.round(c.tranche_saved_usd)}</strong></td>
+            <td class="txt-green"><strong>+$${Math.round(c.trail_saved_usd)}</strong></td>
+            <td class="txt-green"><strong>+$${Math.round(c.inv_saved_usd)}</strong></td>
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
 }

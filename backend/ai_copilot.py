@@ -23,7 +23,7 @@ except ImportError:
 
 class CopilotParsedRules(BaseModel):
     limit_price: Optional[float] = None
-    protection_mode: str = "SMART_TRANCHES"
+    protection_mode: str = "ADAPTIVE_AUTO"
     lookback_minutes: int = 60
     max_drop_pct: float = 4.0
     max_rvol: float = 2.5
@@ -31,7 +31,7 @@ class CopilotParsedRules(BaseModel):
     max_atr_multiple: float = 2.5
     max_benchmark_divergence_pct: float = 3.5
     max_gap_pct: float = 3.5
-    toxicity_threshold: float = 60.0
+    toxicity_threshold: float = 75.0
     assistant_summary: str
 
 
@@ -53,10 +53,11 @@ def parse_natural_language_order(
             client = genai.Client(api_key=key)
             sys_instruction = (
                 "Eres un asistente cuantitativo integrado en un bróker institucional. Convierte la petición del inversor "
-                "en parámetros exactos para una Smart Limit Order. "
-                "protection_mode solo puede ser 'INVALIDATE' (cancelar si cae brusco), "
-                "'SMART_TRANCHES' (dividir en 3 tramos escalonados adaptativos), "
-                "'TRAILING_FLOOR' (perseguir la caída con suelo dinámico hasta giro), "
+                "en parámetros exactos para una Smart Limit Order v5.0. "
+                "protection_mode solo puede ser 'ADAPTIVE_AUTO' (motor adaptativo 3 zonas recomendado), "
+                "'INVALIDATE' (cancelar si cae brusco), "
+                "'SMART_TRANCHES' (dividir en 3 tramos escalonados 30/35/35 por enfriamiento de métricas), "
+                "'TRAILING_FLOOR' (perseguir la caída con suelo dinámico causal hasta giro +1.8%), "
                 "'WAIT_FOR_BOUNCE' (esperar rebote) o 'REQUIRE_CONFIRMATION' (pedir confirmación al móvil). "
                 "Responde en español sobrio y claro en assistant_summary sin emojis."
             )
@@ -106,25 +107,31 @@ def _heuristic_parse(prompt: str, default_limit_price: float) -> Dict[str, Any]:
     elif "una hora" in text:
         lookback = 60
 
-    if any(w in text for w in ["tramo", "escalona", "dca", "partes", "divid"]):
+    if any(w in text for w in ["auto", "adaptativo", "3 zonas", "inteligente", "equilibrado"]):
+        mode = "ADAPTIVE_AUTO"
+        mode_desc = "aplicar el Motor Adaptativo 3 Zonas (Suelo Dinámico Flex en Zona 2 y Tramos 30/35/35 en Zona 3)"
+    elif any(w in text for w in ["tramo", "escalona", "dca", "partes", "divid"]):
         mode = "SMART_TRANCHES"
-        mode_desc = "ejecutar en 3 tramos escalonados adaptativos (25% / 35% / 40%)"
+        mode_desc = "ejecutar en 3 tramos escalonados adaptativos por métricas (30% / 35% / 35%)"
     elif any(w in text for w in ["suelo", "trailing", "perseguir", "dinámico", "dinamico"]):
         mode = "TRAILING_FLOOR"
-        mode_desc = "activar Suelo Dinámico persiguiendo la caída hasta confirmar giro"
+        mode_desc = "activar Suelo Dinámico causal persiguiendo la caída hasta confirmar giro"
     elif any(w in text for w in ["rebote", "giro", "espera", "bounce"]):
         mode = "WAIT_FOR_BOUNCE"
         mode_desc = "congelar la caída y comprar solo tras confirmar rebote"
     elif any(w in text for w in ["avisa", "notifica", "confirma", "móvil", "movil", "push", "pregunta"]):
         mode = "REQUIRE_CONFIRMATION"
         mode_desc = "pausar la orden y solicitar confirmación al móvil"
-    else:
+    elif any(w in text for w in ["cancela", "invalida", "bloquea", "no compres", "evita"]):
         mode = "INVALIDATE"
         mode_desc = "invalidar automáticamente la orden para proteger tu liquidez"
+    else:
+        mode = "ADAPTIVE_AUTO"
+        mode_desc = "aplicar el Motor Adaptativo 3 Zonas (Tail-Precision v5.0)"
 
     max_rvol = 2.0 if any(w in text for w in ["estricto", "conservador", "mucho cuidado", "poco volumen"]) else 2.5
     min_rsi = 32.0 if "conservador" in text else 28.0
-    threshold = 50.0 if "conservador" in text else 60.0
+    threshold = 65.0 if "conservador" in text else 75.0
 
     return {
         "limit_price": limit_price,

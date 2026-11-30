@@ -2,4 +2,7 @@ backend/.venv/
 __pycache__/
 *.pyc
 .env
+backend/.env
+backend/data/
+*.pdf
 .DS_Store

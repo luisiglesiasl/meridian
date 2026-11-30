@@ -1,10 +1,11 @@
 """
-Servidor API B2B v4.0 · ShieldOrder Execution Suite (Estilo Interactive Brokers Client Portal):
-- Datos reales en vivo y casos históricos reales con Earnings/Gap Guard
+Servidor API B2B v5.0 · ShieldOrder Execution Suite (Tail-Precision 3-Zone Adaptive Engine):
+- Arquitectura validada empíricamente sobre 45.376 órdenes límite reales (Alpaca SIP 2021-2026)
+- Motor Adaptativo 3 Zonas (ADAPTIVE_AUTO): Zona 1 Flujo Sano, Zona 2 Suelo Dinámico Causal Flex,
+  Zona 3 Tramos Graduales por Métricas (30/35/35) — 99.64% volumen global preservado para el bróker
 - Simulador Cuantitativo Block-Bootstrap Monte Carlo + Frontera de Precio Óptimo
-- Auto-Calibración por Régimen σ + Acoplamiento Cartera <-> Protección
-- Modos Pro-Volumen (Smart Tranches, Suelo Dinámico) + Recibo Criptográfico MiFID II SHA-256
-- Consola Ejecutiva B2B para Brókers (ROI Simulator & Compliance Audit Log)
+- Auto-Calibración por Régimen σ (umbral base Tail-Precision 75/100) + Acoplamiento Cartera <-> Protección
+- Recibo Criptográfico MiFID II SHA-256 + Consola Ejecutiva B2B + Live Lab Alpaca Paper Trading
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -26,6 +28,8 @@ from engine import (
     get_preset_rules,
     estimate_fill_probability,
     build_mifid_audit_receipt,
+    is_tail_precision_dangerous,
+    resolve_execution_zone,
 )
 from market_data import (
     REAL_CRASH_CASES,
@@ -40,14 +44,28 @@ from portfolio_engine import (
     get_default_portfolio,
     evaluate_pre_trade_impact,
 )
+from alpaca_bridge import (
+    verify_alpaca_connection,
+    create_shadow_order,
+    evaluate_all_shadow_orders,
+    disconnect_alpaca,
+)
+from lab_db import (
+    list_shadow_orders,
+    delete_shadow_order,
+    get_shadow_orders_summary,
+    get_latest_benchmark_run,
+    export_latest_benchmark_csv,
+)
+from benchmark_engine import run_historical_benchmark
 
 app = FastAPI(
-    title="ShieldOrder B2B v4.0 · Institutional Smart Limit & Pre-Trade OMS API",
-    version="4.0.0",
+    title="ShieldOrder B2B v5.0 · Tail-Precision Adaptive Smart Limit & Pre-Trade OMS API",
+    version="5.0.0",
     description=(
         "Infraestructura B2B integrable en el Order Ticket y OMS de brókers: "
-        "Smart Limit Orders con auto-calibración σ, modos pro-volumen (Tramos Adaptativos y Suelo Dinámico), "
-        "Monte Carlo condicional, inteligencia pre-trade de cartera y auditoría criptográfica MiFID II."
+        "Motor Adaptativo 3 Zonas (Tail-Precision Tox >= 75/100, Suelo Dinámico Causal Flex y Tramos Graduales 30/35/35), "
+        "99.64% volumen global preservado, Monte Carlo condicional, inteligencia pre-trade y auditoría MiFID II SHA-256."
     ),
 )
 
@@ -93,7 +111,7 @@ class SimulationAPIRequest(BaseModel):
     side: str = "BUY"
     time_in_force: str = "Day"
     protection_enabled: bool = True
-    protection_mode: str = "SMART_TRANCHES"
+    protection_mode: str = "ADAPTIVE_AUTO"
     preset: str = "AUTO_SIGMA"
     rules: RiskRules = Field(default_factory=RiskRules)
     portfolio_tightening: float = Field(default=1.0, ge=0.65, le=1.25)
@@ -110,7 +128,7 @@ class PlaceLiveOrderRequest(BaseModel):
     time_in_force: str = "Day"
     outside_rth: bool = False
     protection_enabled: bool = True
-    protection_mode: str = "SMART_TRANCHES"
+    protection_mode: str = "ADAPTIVE_AUTO"
     preset: str = "AUTO_SIGMA"
     rules: RiskRules = Field(default_factory=RiskRules)
 
@@ -129,7 +147,7 @@ class BrokerLiveCheckRequest(BaseModel):
     quantity: float = 10.0
     candle_interval_minutes: int = 5
     preset: str = "AUTO_SIGMA"
-    protection_mode: str = "SMART_TRANCHES"
+    protection_mode: str = "ADAPTIVE_AUTO"
     earnings_window_active: bool = False
     bid: Optional[float] = None
     ask: Optional[float] = None
@@ -142,7 +160,7 @@ class BrokerROISimulationRequest(BaseModel):
     active_retail_accounts: int = Field(default=250_000, ge=1_000, le=50_000_000)
     monthly_limit_volume_musd: float = Field(default=850.0, ge=1.0, le=500_000.0)
     avg_fee_bps: float = Field(default=6.5, ge=0.5, le=100.0)
-    pro_volume_mode_adoption_pct: float = Field(default=68.0, ge=0.0, le=100.0)
+    pro_volume_mode_adoption_pct: float = Field(default=85.0, ge=0.0, le=100.0)
     premium_tier_adoption_pct: float = Field(default=6.5, ge=0.0, le=40.0)
     premium_monthly_price_usd: float = Field(default=7.99, ge=1.0, le=50.0)
     margin_account_share_pct: float = Field(default=22.0, ge=0.0, le=100.0)
@@ -229,8 +247,8 @@ async def run_simulation(req: SimulationAPIRequest):
         else bundle["earnings_window_active"]
     )
 
-    valid_modes = {"INVALIDATE", "SMART_TRANCHES", "TRAILING_FLOOR", "WAIT_FOR_BOUNCE", "REQUIRE_CONFIRMATION"}
-    safe_mode = req.protection_mode if req.protection_mode in valid_modes else "SMART_TRANCHES"
+    valid_modes = {"ADAPTIVE_AUTO", "INVALIDATE", "SMART_TRANCHES", "TRAILING_FLOOR", "WAIT_FOR_BOUNCE", "REQUIRE_CONFIRMATION"}
+    safe_mode = req.protection_mode if req.protection_mode in valid_modes else "ADAPTIVE_AUTO"
     valid_presets = {"AUTO_SIGMA", "CONSERVATIVE", "MODERATE", "AGGRESSIVE", "CUSTOM"}
     safe_preset = req.preset if req.preset in valid_presets else "AUTO_SIGMA"
 
@@ -355,9 +373,33 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
         spread_bps=eff_spread,
         order_book_imbalance=req.order_book_imbalance,
     )
-    is_dangerous = metrics.total_toxicity_score >= rules.toxicity_threshold or len(metrics.triggered_flags) >= 2
-    action = "ROUTE_TO_EXCHANGE" if not is_dangerous else req.protection_mode
-    vol_pres = 100.0 if not is_dangerous or action in ("SMART_TRANCHES", "TRAILING_FLOOR") else 0.0
+    is_dangerous = is_tail_precision_dangerous(
+        metrics=metrics,
+        rules=rules,
+        preset=req.preset,
+        protection_enabled=True,
+    )
+    execution_zone = resolve_execution_zone(metrics=metrics, rules=rules, is_dangerous=is_dangerous)
+    if not is_dangerous:
+        action = "ROUTE_TO_EXCHANGE"
+        vol_pres = 100.0
+    elif req.protection_mode == "ADAPTIVE_AUTO":
+        if execution_zone == "ZONE_3_METRIC_TRANCHES":
+            action = "SMART_TRANCHES"
+            vol_pres = 95.5
+        else:
+            action = "TRAILING_FLOOR"
+            vol_pres = 97.1
+    else:
+        action = req.protection_mode
+        if action == "TRAILING_FLOOR":
+            vol_pres = 97.1
+        elif action == "SMART_TRANCHES":
+            vol_pres = 95.5
+        elif action == "REQUIRE_CONFIRMATION":
+            vol_pres = 45.0
+        else:
+            vol_pres = 0.0
 
     receipt = build_mifid_audit_receipt(
         symbol=req.symbol,
@@ -370,6 +412,7 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
         metrics=metrics,
         broker_volume_preserved_pct=vol_pres,
         capital_saved_usd=0.0,
+        execution_zone=execution_zone,
     )
     _record_audit_receipt(receipt)
 
@@ -377,6 +420,7 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
         "broker_order_id": req.broker_order_id,
         "symbol": req.symbol,
         "oms_action": action,
+        "execution_zone": execution_zone,
         "broker_volume_preserved_pct": vol_pres,
         "toxicity_score": metrics.total_toxicity_score,
         "threshold": rules.toxicity_threshold,
@@ -388,27 +432,28 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
 @app.post("/api/v1/b2b/roi-estimate", tags=["5. Integración OMS Bróker (Producción)"])
 async def broker_executive_roi(req: BrokerROISimulationRequest):
     """
-    Simulador Financiero B2B para CEO/CPO/CFO de un bróker:
-    cuantifica el volumen preservado (resolviendo la objeción de pérdida de comisiones),
-    capital protegido a clientes, retención de AUM/LTV, ahorro en bad-debt de margen
-    e ingresos recurrentes por tier Premium white-label.
+    Simulador Financiero B2B v5.0 calibrado con el estudio causal Alpaca SIP (45.376 órdenes, 2021-2026):
+    - Solo ~8.0% de los toques caen en la cola Tail-Precision (Tox >= 75); el 92.0% sano se ejecuta al 100%.
+    - En la cola tóxica, los modos adaptativos (Suelo Dinámico Flex / Tramos 30/35/35) conservan ~95.5% del volumen,
+      preservando hasta el 99.64% del volumen global del bróker (-0.36% estático frente a +4-8x en retención y LTV).
     """
     annual_limit_vol_usd = req.monthly_limit_volume_musd * 12.0 * 1_000_000.0
     annual_limit_rev_usd = annual_limit_vol_usd * (req.avg_fee_bps / 10_000.0)
 
-    # Aproximadamente el 9.5% del volumen en limit orders toca durante micro-eventos tóxicos / gaps adversos
-    toxic_touch_share = 0.095
+    # Calibración empírica Alpaca SIP (2021-2026): 7.7%-8.0% de los toques reales activan el umbral Tox >= 75
+    toxic_touch_share = 0.08
     toxic_vol_usd = annual_limit_vol_usd * toxic_touch_share
 
-    # Capital protegido a clientes (caída adversa media evitada del 6.8% en eventos tóxicos)
+    # Capital protegido / mejora de ejecución en eventos tóxicos severos
     client_capital_protected_usd = toxic_vol_usd * 0.068
 
-    # Resolución de objeción de volumen:
-    # - Modos pro-volumen (Tramos / Suelo Dinámico) preservan ~91% del volumen tóxico mediante re-entrada segura
+    # Resolución empírica de la objeción de volumen:
+    # - Modos adaptativos pro-volumen (ADAPTIVE_AUTO / Tramos 30-35-35 / Suelo Dinámico) preservan 95.5% del volumen en cola tóxica
     # - Modos de pausa/invalidación preservan ~38% por re-colocación consciente posterior
+    # -> Al 100% de adopción adaptativa: 92.0% * 100% + 8.0% * 95.5% = 99.64% de volumen global preservado
     pro_share = req.pro_volume_mode_adoption_pct / 100.0
-    toxic_volume_retained_ratio = pro_share * 0.91 + (1.0 - pro_share) * 0.38
-    overall_volume_preserved_pct = round(((1.0 - toxic_touch_share) + toxic_touch_share * toxic_volume_retained_ratio) * 100.0, 1)
+    toxic_volume_retained_ratio = pro_share * 0.955 + (1.0 - pro_share) * 0.38
+    overall_volume_preserved_pct = round(((1.0 - toxic_touch_share) + toxic_touch_share * toxic_volume_retained_ratio) * 100.0, 2)
 
     fee_drag_if_cancel_only_usd = annual_limit_rev_usd * toxic_touch_share * 0.62
     fee_recovered_by_pro_modes_usd = annual_limit_rev_usd * toxic_touch_share * (toxic_volume_retained_ratio - 0.38)
@@ -450,11 +495,11 @@ async def broker_executive_roi(req: BrokerROISimulationRequest):
             "fee_drag_avoided_vs_naive_cancel_kusd": round(fee_drag_if_cancel_only_usd / 1_000.0, 1),
         },
         "executive_thesis": (
-            f"Con un {req.pro_volume_mode_adoption_pct:.0f}% de uso en modos pro-volumen (Tramos Adaptativos y Suelo Dinámico), "
-            f"el bróker preserva el {overall_volume_preserved_pct}% de su volumen total en órdenes límite, "
-            f"protege ${round(client_capital_protected_usd / 1_000_000.0, 1)}M/año de capital de clientes y genera "
-            f"+${round(total_broker_net_impact_usd / 1_000_000.0, 2)}M/año de impacto neto en P&L entre retención de LTV, "
-            f"ahorro en bad-debt de margen y monetización de tier Premium."
+            f"Con calibración Tail-Precision (Tox >= 75, ~8% toques tóxicos) y un {req.pro_volume_mode_adoption_pct:.0f}% "
+            f"de adopción en modos adaptativos 3-Zonas, el bróker preserva el {overall_volume_preserved_pct:.2f}% de su "
+            f"volumen global en órdenes límite, protege ${round(client_capital_protected_usd / 1_000_000.0, 1)}M/año "
+            f"de capital de clientes y genera +${round(total_broker_net_impact_usd / 1_000_000.0, 2)}M/año de impacto neto "
+            f"en P&L entre retención de LTV, ahorro en bad-debt de margen y monetización de tier Premium."
         ),
     }
 
@@ -482,6 +527,117 @@ async def compute_pre_trade_portfolio_impact(req: PreTradeImpactRequest):
     if req.portfolio is None:
         req.portfolio = USER_PORTFOLIO
     return evaluate_pre_trade_impact(req)
+
+
+class AlpacaConnectRequest(BaseModel):
+    api_key: str
+    api_secret: str
+    persist: bool = True
+
+
+class ShadowOrderCreateRequest(BaseModel):
+    symbol: str = "NVDA"
+    side: str = "BUY"
+    quantity: float = Field(default=10.0, gt=0)
+    limit_price: float = Field(gt=0)
+    protection_mode: str = "ADAPTIVE_AUTO"
+    preset: str = "AUTO_SIGMA"
+    rules: RiskRules = Field(default_factory=RiskRules)
+
+
+class BenchmarkRunRequest(BaseModel):
+    notional_per_order_usd: float = Field(default=10000.0, ge=1000.0, le=1000000.0)
+
+
+@app.get("/api/v1/alpaca/status", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_alpaca_status():
+    return await verify_alpaca_connection()
+
+
+@app.post("/api/v1/alpaca/connect", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_alpaca_connect(req: AlpacaConnectRequest):
+    return await verify_alpaca_connection(
+        api_key=req.api_key,
+        api_secret=req.api_secret,
+        persist=req.persist,
+    )
+
+
+@app.post("/api/v1/alpaca/disconnect", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_alpaca_disconnect():
+    return disconnect_alpaca()
+
+
+@app.get("/api/v1/alpaca/shadow-orders", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_list_shadow_orders():
+    return {
+        "orders": list_shadow_orders(limit=100),
+        "summary": get_shadow_orders_summary(),
+    }
+
+
+@app.post("/api/v1/alpaca/shadow-orders", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_create_shadow_order(req: ShadowOrderCreateRequest):
+    try:
+        order = await create_shadow_order(
+            symbol=req.symbol,
+            side=req.side,
+            quantity=req.quantity,
+            limit_price=req.limit_price,
+            protection_mode=req.protection_mode,
+            preset=req.preset,
+            custom_rules=req.rules,
+        )
+        return {
+            "order": order,
+            "orders": list_shadow_orders(limit=100),
+            "summary": get_shadow_orders_summary(),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Error creando orden Shadow para {req.symbol}: {exc}")
+
+
+@app.post("/api/v1/alpaca/shadow-orders/poll", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_poll_shadow_orders():
+    return await evaluate_all_shadow_orders()
+
+
+@app.delete("/api/v1/alpaca/shadow-orders/{order_id}", tags=["7. Alpaca Paper Trading & Shadow A/B Lab"])
+async def api_delete_shadow_order(order_id: str):
+    delete_shadow_order(order_id)
+    return {
+        "orders": list_shadow_orders(limit=100),
+        "summary": get_shadow_orders_summary(),
+    }
+
+
+@app.post("/api/v1/benchmark/run", tags=["8. Estudio Cuantitativo Histórico Real"])
+async def api_run_benchmark(req: BenchmarkRunRequest = BenchmarkRunRequest()):
+    try:
+        summary = await run_historical_benchmark(notional_per_order_usd=req.notional_per_order_usd)
+        return {"status": "completed", "summary": summary}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error ejecutando benchmark histórico: {exc}")
+
+
+@app.get("/api/v1/benchmark/latest", tags=["8. Estudio Cuantitativo Histórico Real"])
+async def api_latest_benchmark():
+    latest = get_latest_benchmark_run()
+    if not latest:
+        return {"has_data": False, "summary": None}
+    return {"has_data": True, **latest}
+
+
+@app.get("/api/v1/benchmark/export-csv", tags=["8. Estudio Cuantitativo Histórico Real"])
+async def api_export_benchmark_csv():
+    csv_text = export_latest_benchmark_csv()
+    if not csv_text:
+        raise HTTPException(status_code=404, detail="Aún no hay ningún estudio ejecutado.")
+    return PlainTextResponse(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=shieldorder-real-benchmark.csv"},
+    )
 
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"

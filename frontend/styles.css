@@ -68,9 +68,10 @@ body {
   border-bottom: 1px solid var(--ib-border);
   padding: 10px 24px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   position: sticky;
   top: 0;
   z-index: 40;
@@ -119,7 +120,8 @@ body {
 
 .ib-nav {
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 
 .ib-nav-item {
@@ -129,6 +131,7 @@ body {
   font-size: 13px;
   padding: 6px 2px;
   border-bottom: 2px solid transparent;
+  white-space: nowrap;
 }
 
 .ib-nav-item:hover,
@@ -587,7 +590,7 @@ body {
 .ib-chart-canvas {
   position: relative;
   width: 100%;
-  height: 390px;
+  height: 540px;
 }
 
 .chart-loading {
@@ -1146,6 +1149,10 @@ body {
   background: var(--ib-blue);
   color: #fff;
   border-color: var(--ib-blue);
+}
+
+.seg-btn.seg-full {
+  grid-column: 1 / -1;
 }
 
 .preset-seg {
@@ -2227,4 +2234,805 @@ input[type="range"].prob-range::-moz-range-thumb {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+
+/* ============================================================
+   v4.2: RADIOGRAFÍA SOLO LECTURA + 4 GRÁFICOS DINÁMICOS DE CARTERA
+   ============================================================ */
+.ticket-metrics-accordion summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+.ticket-metrics-accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.ticket-metrics-accordion summary::before {
+  content: "▸";
+  font-size: 11px;
+  color: var(--ib-blue);
+  margin-right: 4px;
+  transition: transform 0.15s ease;
+}
+
+.ticket-metrics-accordion[open] summary::before {
+  content: "▾";
+}
+
+.t-met-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--ib-blue-soft);
+  color: var(--ib-blue);
+  margin-left: auto;
+}
+
+.prob-legend-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: #475569;
+  padding: 4px 6px;
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 5px;
+  margin-bottom: 4px;
+}
+
+.prob-legend-mini span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sl-chk-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.sl-chk-lbl input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--ib-blue);
+}
+
+.sl-item.sl-disabled {
+  opacity: 0.45;
+}
+
+@keyframes ticketFocusPulse {
+  0% { box-shadow: 0 0 0 0 rgba(29, 89, 201, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(29, 89, 201, 0.18); }
+  100% { box-shadow: 0 0 0 0 rgba(29, 89, 201, 0); }
+}
+
+.focus-pulse {
+  animation: ticketFocusPulse 1.1s ease;
+}
+
+/* RADIOGRAFÍA SOLO LECTURA (SIN SLIDERS DUPLICADOS) */
+.diag-list {
+  margin-top: 10px;
+  gap: 8px;
+}
+
+.diag-row {
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 7px;
+  padding: 8px 11px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.diag-row:hover {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+
+.diag-row.breached {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.diag-row.disabled {
+  opacity: 0.52;
+}
+
+.diag-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.diag-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ib-text);
+}
+
+.diag-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+}
+
+.diag-market-val {
+  font-weight: 700;
+  color: var(--ib-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.diag-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  color: var(--ib-muted);
+  margin-top: 4px;
+}
+
+.diag-status {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.03em;
+}
+
+.diag-status.ok { background: var(--ib-green-soft); color: var(--ib-green); }
+.diag-status.block { background: var(--ib-red-soft); color: var(--ib-red); }
+.diag-status.off { background: #e2e8f0; color: #64748b; }
+
+/* DESPLEGABLE INTERACTIVO: 4 GRÁFICOS DINÁMICOS DE CARTERA */
+.ti-cell-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ti-cell-clickable:hover {
+  border-color: var(--ib-blue);
+  background: #f8fbff;
+}
+
+.pf-charts-accordion {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+.pf-charts-accordion summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1e3a8a;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.pf-charts-accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.pf-charts-accordion summary::after {
+  content: "▾";
+  font-size: 11px;
+  color: var(--ib-muted);
+  margin-left: 4px;
+  transition: transform 0.15s ease;
+}
+
+.pf-charts-accordion:not([open]) summary::after {
+  content: "▸";
+}
+
+.pf-ch-badge {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 99px;
+  background: var(--ib-blue-soft);
+  color: var(--ib-blue);
+}
+
+.pf-charts-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 5px 7px;
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 5px;
+  font-size: 10px;
+  color: #475569;
+}
+
+.pf-charts-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lg-line {
+  width: 14px;
+  height: 2px;
+  display: inline-block;
+  border-radius: 2px;
+}
+
+.lg-proj { background: #1d59c9; }
+.lg-base { background: transparent; border-top: 2px dashed #94a3b8; height: 0; }
+.lg-th { background: transparent; border-top: 2px dashed #c92a2a; height: 0; }
+.lg-band {
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(29, 89, 201, 0.18);
+  border: 1px solid rgba(29, 89, 201, 0.35);
+  display: inline-block;
+}
+
+.pf-charts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pf-charts-grid-2x2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+@media (max-width: 900px) {
+  .pf-charts-grid-2x2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pf-band-card {
+  background: #ffffff;
+  border: 1px solid var(--ib-border);
+  border-radius: 7px;
+  padding: 8px 9px 6px 9px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pf-band-card.chart-highlight {
+  border-color: var(--ib-blue);
+  box-shadow: 0 0 0 2px rgba(29, 89, 201, 0.15);
+}
+
+.pf-band-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.pf-band-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.pf-band-range-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-band-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.pf-band-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: var(--ib-muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ============================================================
+   v4.3: ASESOR PRESCRIPTIVO DE ORDEN SEGÚN OBJETIVOS DE CARTERA
+   ============================================================ */
+.advisor-card {
+  border-color: #bfdbfe;
+  background: linear-gradient(180deg, #fafcff 0%, #ffffff 35%);
+}
+
+.adv-profile-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.adv-prof-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid var(--ib-border);
+}
+
+.adv-prof-btn {
+  background: transparent;
+  border: none;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.adv-prof-btn.active {
+  background: var(--ib-blue);
+  color: #ffffff;
+}
+
+.adv-goals-strip {
+  font-size: 11px;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-blueprint {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.adv-bp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.adv-tag {
+  align-self: flex-start;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--ib-blue-soft);
+  color: var(--ib-blue);
+}
+
+.adv-bp-head strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.adv-bp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.adv-bp-cell {
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adv-bp-cell span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ib-muted);
+}
+
+.adv-bp-cell strong {
+  font-size: 12px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-rules-summary {
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.adv-rules-lbl {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #1e3a8a;
+  margin-bottom: 5px;
+}
+
+.adv-rules-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.adv-rule-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2.5px 7px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  color: #1e293b;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-reasons-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.adv-reasons-list li {
+  font-size: 11.5px;
+  color: #334155;
+  padding-left: 12px;
+  position: relative;
+  line-height: 1.42;
+}
+
+.adv-reasons-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ib-blue);
+}
+
+.adv-cta-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.adv-cta-row .ib-btn-blue {
+  flex: 1;
+  font-size: 12px;
+  padding: 8px 12px;
+}
+
+.adv-applied-toast {
+  background: var(--ib-green-soft);
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: 5px;
+}
+
+
+/* ============================================================
+   v4.4: TRADE MINIMALISTA + POP-UP PRE-TRADE + INTERFACES SEPARADAS
+   ============================================================ */
+body.full-page-mode #tradeQuoteHeader,
+body.full-page-mode #tradeCasesRibbon,
+body.full-page-mode #mainChartCard,
+body.full-page-mode .right-ticket {
+  display: none !important;
+}
+
+body.full-page-mode .ib-workspace {
+  grid-template-columns: 1fr !important;
+  max-width: 1360px;
+}
+
+/* TARJETA ÚNICA LIMPIA DE EJECUCIÓN EN PANTALLA TRADE */
+.exec-clean-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .exec-clean-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exec-clean-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* CABECERA PUENTE DE INTERFACES SEPARADAS (PORTFOLIO / EXECUTIVE) */
+.page-bridge-bar {
+  background: #ffffff;
+  border: 1px solid var(--ib-border);
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.page-bridge-bar h2 {
+  font-size: 17px;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.bridge-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bridge-order-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1e3a8a;
+  background: var(--ib-blue-soft);
+  border: 1px solid #bfdbfe;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* BOTÓN MINIMALISTA DE IMPACTO PRE-TRADE EN EL ORDER TICKET */
+.pt-trigger-btn {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pt-trigger-btn:hover {
+  border-color: var(--ib-blue);
+  background: #f1f6ff;
+}
+
+.pt-trig-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.pt-trig-left .svg-ic {
+  color: var(--ib-blue);
+}
+
+.pt-trig-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pt-trig-arrow {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ib-muted);
+}
+
+/* POP-UP MODAL INTERACTIVO: IMPACTO PRE-TRADE EN CARTERA */
+#preTradePopupModal {
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(2px);
+  padding: 16px;
+}
+
+.pt-modal-box {
+  background: #ffffff;
+  border: 1px solid var(--ib-border-strong);
+  border-radius: 10px;
+  padding: 16px 18px;
+  width: 100%;
+  max-width: 760px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 22px 50px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pt-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid var(--ib-border);
+  padding-bottom: 9px;
+}
+
+.pt-head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pt-head-title-row h3 {
+  font-size: 15px;
+  color: #0f172a;
+}
+
+.pt-modal-sub {
+  font-size: 11.5px;
+  color: var(--ib-muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-quick-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  border: 1px solid var(--ib-border);
+  border-radius: 7px;
+  padding: 8px 11px;
+}
+
+.pt-qc-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.pt-qc-slider {
+  flex: 1;
+  min-width: 190px;
+}
+
+.pt-qc-slider input[type="range"] {
+  flex: 1;
+}
+
+.pt-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 680px) {
+  .pt-kpi-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.pt-modal-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--ib-border);
+  padding-top: 10px;
+}
+
+.pt-sizing-note {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 6px;
+  padding: 6px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: #92400e;
+}
+
+.pt-foot-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+
+/* ============================================================
+   LIVE LAB (ALPACA PAPER TRADING & BENCHMARK HISTÓRICO REAL)
+   ============================================================ */
+.nav-lab-accent {
+  color: #087f5b !important;
+  font-weight: 600;
+}
+.lab-connect-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  margin-top: 10px;
+}
+.lab-order-bar {
+  display: grid;
+  grid-template-columns: 0.9fr 0.7fr 0.7fr 0.9fr 1.4fr 1.2fr;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ib-border);
+}
+.lab-tables-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+.lab-subhead {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0 0 8px 0;
+}
+@media (max-width: 980px) {
+  .lab-connect-grid,
+  .lab-order-bar,
+  .lab-tables-grid {
+    grid-template-columns: 1fr;
+  }
 }
