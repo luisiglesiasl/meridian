@@ -238,7 +238,7 @@ async function loadRealCases() {
     btn.addEventListener("click", async () => {
       state.caseId = c.id;
       state.symbol = c.symbol;
-      state.protectionMode = c.recommended_mode || "SMART_TRANCHES";
+      state.protectionMode = c.recommended_mode || "ADAPTIVE_AUTO";
       state.preset = "AUTO_SIGMA";
       syncModeButtons();
       syncPresetButtons();
@@ -300,6 +300,7 @@ function activateSubtab(viewId) {
   if (viewId === "viewLiveLab") {
     loadAlpacaStatus();
     loadShadowOrders();
+    loadForwardTestStatus();
     loadLatestBenchmark();
   }
 }
@@ -2135,7 +2136,7 @@ function bindLiveLabEvents() {
       const side = document.getElementById("labSide").value || "BUY";
       const qty = parseFloat(document.getElementById("labQty").value || "10");
       const px = parseFloat(document.getElementById("labLimitPx").value || "100");
-      const mode = document.getElementById("labMode").value || "SMART_TRANCHES";
+      const mode = document.getElementById("labMode").value || "ADAPTIVE_AUTO";
       btnCreate.disabled = true;
       btnCreate.textContent = "Registrando...";
       try {
@@ -2172,10 +2173,80 @@ function bindLiveLabEvents() {
         if (resp.ok) {
           const data = await resp.json();
           renderShadowOrders(data.orders || [], data.summary || {});
+          loadForwardTestStatus();
         }
       } finally {
         btnPoll.disabled = false;
         btnPoll.textContent = "Evaluar Órdenes Ahora";
+      }
+    });
+  }
+
+  const readForwardForm = () => {
+    const rawTickers = (document.getElementById("fwdTickers")?.value || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+    return {
+      notional_usd: parseFloat(document.getElementById("fwdNotional")?.value || "2000"),
+      discount_pct: parseFloat(document.getElementById("fwdDiscount")?.value || "1.8"),
+      poll_interval_sec: parseInt(document.getElementById("fwdPollSec")?.value || "60", 10),
+      protection_mode: document.getElementById("fwdMode")?.value || "ADAPTIVE_AUTO",
+      auto_seed_daily: Boolean(document.getElementById("chkFwdAutoSeed")?.checked),
+      tickers: rawTickers.length ? rawTickers : null,
+    };
+  };
+
+  const btnToggleAuto = document.getElementById("btnToggleAutopilot");
+  if (btnToggleAuto) {
+    btnToggleAuto.addEventListener("click", async () => {
+      const currentlyEnabled = btnToggleAuto.dataset.enabled === "1";
+      const cfg = readForwardForm();
+      btnToggleAuto.disabled = true;
+      try {
+        const resp = await fetch("/api/v1/forward-test/autopilot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !currentlyEnabled, ...cfg }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderForwardTestStatus(data);
+        }
+      } finally {
+        btnToggleAuto.disabled = false;
+      }
+    });
+  }
+
+  const btnSeedNow = document.getElementById("btnSeedForwardNow");
+  if (btnSeedNow) {
+    btnSeedNow.addEventListener("click", async () => {
+      const cfg = readForwardForm();
+      const msgEl = document.getElementById("fwdStatusMsg");
+      btnSeedNow.disabled = true;
+      btnSeedNow.textContent = "Sembrando cesta...";
+      if (msgEl) msgEl.textContent = "Obteniendo precios reales de Alpaca/Mercado y sembrando cesta A/B diaria...";
+      try {
+        const resp = await fetch("/api/v1/forward-test/seed-now", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tickers: cfg.tickers,
+            discount_pct: cfg.discount_pct,
+            notional_usd: cfg.notional_usd,
+            protection_mode: cfg.protection_mode,
+            force: false,
+          }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderShadowOrders(data.orders || [], data.summary || {});
+          await loadForwardTestStatus();
+          if (msgEl && data.session) {
+            msgEl.textContent = `Sesión ${data.session.session_id} (${data.session.session_date}): ${data.session.notes}.`;
+          }
+        }
+      } finally {
+        btnSeedNow.disabled = false;
+        btnSeedNow.textContent = "Lanzar Cesta Hoy";
       }
     });
   }
@@ -2277,15 +2348,21 @@ function renderShadowOrders(orders, summary) {
   const wrap = document.getElementById("shadowOrdersTableWrap");
   if (!wrap) return;
   if (!orders.length) {
-    wrap.innerHTML = `<p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba para compararla en tiempo real contra Alpaca.</p>`;
+    wrap.innerHTML = `<p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba o inicia una cesta diaria del Forward Test.</p>`;
     return;
   }
+  const zoneBadge = (z) => {
+    if (z === "ZONE_1_SAFE") return `<span class="zone-tag z1">Z1 Sano</span>`;
+    if (z === "ZONE_2_TRAILING_FLOOR") return `<span class="zone-tag z2">Z2 Suelo</span>`;
+    if (z === "ZONE_3_METRIC_TRANCHES") return `<span class="zone-tag z3">Z3 Tramos</span>`;
+    return `<span class="zone-tag zp">En espera</span>`;
+  };
   wrap.innerHTML = `
     <table class="orders-table">
       <thead>
         <tr>
-          <th>ID</th><th>Activo</th><th>Límite / Mercado</th><th>Modo</th><th>Estado ShieldOrder</th>
-          <th>Alpaca OMS</th><th>Toxicidad</th><th>Ahorro A/B ($)</th><th>Vol. Bróker</th><th></th>
+          <th>ID / Sesión</th><th>Activo</th><th>Límite / Mercado</th><th>Zona / Modo</th><th>Estado y Tramos (30/35/35)</th>
+          <th>Alpaca OMS</th><th>Tox / Spread</th><th>Ahorro A/B ($)</th><th>Vol. Bróker</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -2294,20 +2371,25 @@ function renderShadowOrders(orders, summary) {
             const saved = Number(o.capital_saved_usd || 0);
             const savedCls = saved > 0 ? "txt-green" : saved < 0 ? "txt-red" : "";
             const stCls =
-              o.status === "BLOCKED_BY_SHIELD" || o.status === "ARMED_SHIELD"
+              o.status === "BLOCKED_BY_SHIELD" || o.status === "ARMED_SHIELD" || o.status === "TRANCHES_ACTIVE" || o.status === "TRAILING_ACTIVE"
                 ? "pill-amber"
                 : o.status.includes("FILLED") || o.status.includes("EXECUTED")
                 ? "pill-green"
                 : "pill-slate";
+            const trHtml = (o.tranches || []).length
+              ? `<div>${o.tranches.map((t) => `<span class="tranche-tag">T${t.tranche} (${t.pct}%): ${t.qty}@$${Number(t.price).toFixed(2)}</span>`).join("")}</div>`
+              : "";
+            const earnBadge = o.earnings_active ? `<span class="zone-tag z2">EARNINGS</span>` : "";
+            const spreadTxt = o.last_spread_bps != null ? `${o.last_spread_bps} bps` : "--";
             return `
               <tr>
-                <td><code>${o.order_id}</code></td>
-                <td><strong>${o.symbol}</strong> (${o.side} ${o.quantity})</td>
+                <td><code>${o.order_id}</code>${o.session_id ? `<br><small class="muted-sm">${o.session_id}</small>` : ""}</td>
+                <td><strong>${o.symbol}</strong> (${o.side} ${o.quantity}) ${earnBadge}</td>
                 <td>$${Number(o.limit_price).toFixed(2)} / <small>$${o.last_market_price ? Number(o.last_market_price).toFixed(2) : "--"}</small></td>
-                <td>${o.protection_mode}</td>
-                <td><span class="pill ${stCls}">${o.status}</span><br><small class="muted-sm">${o.status_note || ""}</small></td>
+                <td>${zoneBadge(o.execution_zone)}<br><small class="muted-sm">${o.protection_mode}</small></td>
+                <td><span class="pill ${stCls}">${o.status}</span>${trHtml}<br><small class="muted-sm">${o.status_note || ""}</small></td>
                 <td><code>${o.alpaca_order_id ? o.alpaca_order_id.slice(0, 10) : (o.alpaca_order_status || "SYNTHETIC")}</code></td>
-                <td>${o.toxicity_at_touch != null ? `${o.toxicity_at_touch}/100` : "--"}</td>
+                <td>${o.toxicity_at_touch != null ? `${o.toxicity_at_touch}/100` : "--"}<br><small class="muted-sm">${spreadTxt}</small></td>
                 <td class="${savedCls}"><strong>${saved >= 0 ? "+" : ""}$${saved.toFixed(2)}</strong></td>
                 <td><strong>${o.broker_volume_preserved_pct}%</strong></td>
                 <td><button class="ib-btn-outline-sm lab-del-shadow" data-id="${o.order_id}">X</button></td>
@@ -2324,9 +2406,113 @@ function renderShadowOrders(orders, summary) {
       if (resp.ok) {
         const data = await resp.json();
         renderShadowOrders(data.orders || [], data.summary || {});
+        loadForwardTestStatus();
       }
     });
   });
+}
+
+async function loadForwardTestStatus() {
+  try {
+    const resp = await fetch("/api/v1/forward-test/status");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderForwardTestStatus(data);
+  } catch (e) {}
+}
+
+function renderForwardTestStatus(data) {
+  if (!data) return;
+  const cfg = data.config || {};
+  const s = data.summary || {};
+  const clk = data.clock || {};
+  const pill = document.getElementById("fwdAutopilotPill");
+  const btn = document.getElementById("btnToggleAutopilot");
+  const msgEl = document.getElementById("fwdStatusMsg");
+
+  if (pill && btn) {
+    const active = Boolean(cfg.enabled && data.autopilot_running);
+    pill.textContent = active ? "AUTOPILOT ACTIVO" : "AUTOPILOT EN PAUSA";
+    pill.className = active ? "pill pill-green" : "pill pill-slate";
+    btn.dataset.enabled = active ? "1" : "0";
+    btn.textContent = active ? "Pausar Autopilot" : "Activar Autopilot";
+  }
+
+  if (document.getElementById("fwdNotional") && document.activeElement?.id !== "fwdNotional") {
+    document.getElementById("fwdNotional").value = cfg.notional_usd || 2000;
+  }
+  if (document.getElementById("fwdDiscount") && document.activeElement?.id !== "fwdDiscount") {
+    document.getElementById("fwdDiscount").value = cfg.discount_pct || 1.8;
+  }
+  if (document.getElementById("fwdPollSec") && document.activeElement?.id !== "fwdPollSec") {
+    document.getElementById("fwdPollSec").value = cfg.poll_interval_sec || 60;
+  }
+  if (document.getElementById("fwdMode")) {
+    document.getElementById("fwdMode").value = cfg.protection_mode || "ADAPTIVE_AUTO";
+  }
+  if (document.getElementById("chkFwdAutoSeed")) {
+    document.getElementById("chkFwdAutoSeed").checked = Boolean(cfg.auto_seed_daily);
+  }
+  if (document.getElementById("fwdTickers") && document.activeElement?.id !== "fwdTickers" && Array.isArray(cfg.tickers)) {
+    document.getElementById("fwdTickers").value = cfg.tickers.join(", ");
+  }
+
+  const elSess = document.getElementById("fwdSessionsCount");
+  if (elSess) elSess.textContent = String(data.sessions_count || 0);
+  const elPoll = document.getElementById("fwdLastPollLbl");
+  if (elPoll) {
+    elPoll.textContent = cfg.last_poll_at
+      ? `Última eval.: ${new Date(cfg.last_poll_at * 1000).toLocaleTimeString()} (${data.cycles_completed || 0} ciclos)`
+      : "Sin evaluaciones automáticas aún";
+  }
+  const z = s.zone_breakdown || {};
+  const elZ = document.getElementById("fwdZonesBreakdown");
+  if (elZ) elZ.textContent = `Z1: ${z.zone_1_safe || 0} · Z2: ${z.zone_2_trailing || 0} · Z3: ${z.zone_3_tranches || 0}`;
+  const elT = document.getElementById("fwdTouchedLbl");
+  if (elT) elT.textContent = `${s.touched_count || 0} toques reales · ${s.monitoring_count || 0} vigilando`;
+  const elTr = document.getElementById("fwdTranchesTotal");
+  if (elTr) elTr.textContent = String(s.tranches_executed_total || 0);
+  const elSp = document.getElementById("fwdAvgSpreadLbl");
+  if (elSp) elSp.textContent = s.avg_spread_bps != null ? `Spread medio real: ${s.avg_spread_bps} bps` : "Spread medio real: pendiente de toque";
+  const elSv = document.getElementById("fwdNetSaved");
+  if (elSv) {
+    const val = Number(s.total_capital_saved_usd || 0);
+    elSv.textContent = `${val >= 0 ? "+" : ""}$${val.toFixed(2)}`;
+  }
+  const elVp = document.getElementById("fwdVolPreservedLbl");
+  if (elVp) elVp.textContent = `Vol. bróker preservado: ${s.avg_broker_volume_preserved_pct || 100}% · ${s.alpaca_orders_routed || 0} órdenes Alpaca`;
+
+  if (msgEl) {
+    const mktStr = clk.is_open ? "NYSE/NASDAQ ABIERTO" : "NYSE/NASDAQ CERRADO";
+    const errStr = data.last_error ? ` · Aviso: ${data.last_error}` : "";
+    msgEl.textContent = `Reloj Alpaca: ${mktStr} · Última siembra diaria: ${cfg.last_seed_date || "ninguna"} · Modo ${cfg.protection_mode || "ADAPTIVE_AUTO"}${errStr}.`;
+  }
+
+  const sessWrap = document.getElementById("fwdSessionsTableWrap");
+  const sessions = data.sessions || [];
+  if (sessWrap) {
+    if (!sessions.length) {
+      sessWrap.innerHTML = "";
+    } else {
+      sessWrap.innerHTML = `
+        <table class="orders-table">
+          <thead>
+            <tr><th>Sesión</th><th>Fecha UTC</th><th>Modo</th><th>Descuento / Nocional</th><th>Órdenes Creadas</th><th>Resumen</th></tr>
+          </thead>
+          <tbody>
+            ${sessions.slice(0, 8).map((ss) => `
+              <tr>
+                <td><code>${ss.session_id}</code></td>
+                <td>${ss.session_date}</td>
+                <td>${ss.protection_mode}</td>
+                <td>-${ss.discount_pct}% / $${Number(ss.notional_usd).toLocaleString("en-US")}</td>
+                <td><strong>${ss.orders_created}</strong></td>
+                <td><small class="muted-sm">${ss.notes || ""}</small></td>
+              </tr>`).join("")}
+          </tbody>
+        </table>`;
+    }
+  }
 }
 
 async function loadLatestBenchmark() {

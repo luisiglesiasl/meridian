@@ -116,6 +116,47 @@ def init_db() -> None:
             )
             """
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS forward_sessions (
+                session_id TEXT PRIMARY KEY,
+                session_date TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                protection_mode TEXT NOT NULL,
+                discount_pct REAL NOT NULL,
+                notional_usd REAL NOT NULL,
+                universe_json TEXT NOT NULL,
+                orders_created INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'ACTIVE',
+                notes TEXT
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS forward_config (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER DEFAULT 0,
+                auto_seed_daily INTEGER DEFAULT 1,
+                poll_interval_sec INTEGER DEFAULT 60,
+                discount_pct REAL DEFAULT 1.8,
+                notional_usd REAL DEFAULT 2000.0,
+                protection_mode TEXT DEFAULT 'ADAPTIVE_AUTO',
+                tickers_json TEXT NOT NULL,
+                last_poll_at INTEGER,
+                last_seed_date TEXT,
+                updated_at INTEGER NOT NULL
+            )
+            """
+        )
+        # Migración segura de columnas opcionales en shadow_orders
+        existing_cols = {row[1] for row in cur.execute("PRAGMA table_info(shadow_orders)").fetchall()}
+        if "session_id" not in existing_cols:
+            cur.execute("ALTER TABLE shadow_orders ADD COLUMN session_id TEXT")
+        if "execution_zone" not in existing_cols:
+            cur.execute("ALTER TABLE shadow_orders ADD COLUMN execution_zone TEXT DEFAULT 'PENDING'")
+        if "earnings_active" not in existing_cols:
+            cur.execute("ALTER TABLE shadow_orders ADD COLUMN earnings_active INTEGER DEFAULT 0")
         conn.commit()
     finally:
         conn.close()
@@ -172,7 +213,8 @@ def upsert_shadow_order(order: Dict[str, Any]) -> None:
                 std_touched, std_fill_price, std_fill_time,
                 smart_fill_price, smart_filled_qty, tranches_json, trailing_extreme_price,
                 last_market_price, last_spread_bps, toxicity_at_touch, triggered_flags_json,
-                capital_saved_usd, value_added_pct, broker_volume_preserved_pct, audit_receipt_json
+                capital_saved_usd, value_added_pct, broker_volume_preserved_pct, audit_receipt_json,
+                session_id, execution_zone, earnings_active
             ) VALUES (
                 :order_id, :created_at, :updated_at, :symbol, :side, :quantity, :limit_price,
                 :protection_mode, :preset, :rules_json, :status, :status_note,
@@ -180,7 +222,8 @@ def upsert_shadow_order(order: Dict[str, Any]) -> None:
                 :std_touched, :std_fill_price, :std_fill_time,
                 :smart_fill_price, :smart_filled_qty, :tranches_json, :trailing_extreme_price,
                 :last_market_price, :last_spread_bps, :toxicity_at_touch, :triggered_flags_json,
-                :capital_saved_usd, :value_added_pct, :broker_volume_preserved_pct, :audit_receipt_json
+                :capital_saved_usd, :value_added_pct, :broker_volume_preserved_pct, :audit_receipt_json,
+                :session_id, :execution_zone, :earnings_active
             )
             """,
             {
@@ -213,6 +256,9 @@ def upsert_shadow_order(order: Dict[str, Any]) -> None:
                 "value_added_pct": float(order.get("value_added_pct", 0.0)),
                 "broker_volume_preserved_pct": float(order.get("broker_volume_preserved_pct", 100.0)),
                 "audit_receipt_json": json.dumps(order["audit_receipt"]) if order.get("audit_receipt") else None,
+                "session_id": order.get("session_id"),
+                "execution_zone": order.get("execution_zone") or "PENDING",
+                "earnings_active": 1 if order.get("earnings_active") else 0,
             },
         )
         conn.commit()
@@ -221,6 +267,7 @@ def upsert_shadow_order(order: Dict[str, Any]) -> None:
 
 
 def _row_to_shadow_order(row: sqlite3.Row) -> Dict[str, Any]:
+    keys = row.keys()
     return {
         "order_id": row["order_id"],
         "created_at": row["created_at"],
@@ -251,6 +298,9 @@ def _row_to_shadow_order(row: sqlite3.Row) -> Dict[str, Any]:
         "value_added_pct": round(float(row["value_added_pct"] or 0.0), 2),
         "broker_volume_preserved_pct": round(float(row["broker_volume_preserved_pct"] or 100.0), 1),
         "audit_receipt": json.loads(row["audit_receipt_json"]) if row["audit_receipt_json"] else None,
+        "session_id": row["session_id"] if "session_id" in keys else None,
+        "execution_zone": (row["execution_zone"] or "PENDING") if "execution_zone" in keys else "PENDING",
+        "earnings_active": bool(row["earnings_active"]) if "earnings_active" in keys else False,
     }
 
 
@@ -278,8 +328,27 @@ def get_shadow_orders_summary() -> Dict[str, Any]:
     orders = list_shadow_orders(limit=500)
     total = len(orders)
     touched = [o for o in orders if o["std_touched"]]
-    protected = [o for o in orders if o["status"] in ("BLOCKED_BY_SHIELD", "EXECUTED_SMART_TRANCHES", "EXECUTED_TRAILING_FLOOR", "PAUSED_CONFIRMATION")]
-    executed_alpaca = [o for o in orders if o.get("alpaca_order_id")]
+    protected = [
+        o for o in orders
+        if o["status"] in (
+            "BLOCKED_BY_SHIELD",
+            "EXECUTED_SMART_TRANCHES",
+            "EXECUTED_TRAILING_FLOOR",
+            "PAUSED_CONFIRMATION",
+            "TRANCHES_ACTIVE",
+            "TRAILING_ACTIVE",
+        )
+    ]
+    executed_alpaca = [
+        o for o in orders
+        if o.get("alpaca_order_id") or any(t.get("alpaca_order_id") for t in (o.get("tranches") or []))
+    ]
+    tranches_sent = sum(len(o.get("tranches") or []) for o in orders)
+    z1 = sum(1 for o in touched if o.get("execution_zone") == "ZONE_1_SAFE")
+    z2 = sum(1 for o in touched if o.get("execution_zone") == "ZONE_2_TRAILING_FLOOR")
+    z3 = sum(1 for o in touched if o.get("execution_zone") == "ZONE_3_METRIC_TRANCHES")
+    spreads = [float(o["last_spread_bps"]) for o in touched if o.get("last_spread_bps") is not None]
+    avg_spread_bps = round(sum(spreads) / len(spreads), 1) if spreads else None
     total_saved = round(sum(o["capital_saved_usd"] for o in touched), 2)
     avg_vol_preserved = (
         round(sum(o["broker_volume_preserved_pct"] for o in touched) / len(touched), 1)
@@ -288,13 +357,201 @@ def get_shadow_orders_summary() -> Dict[str, Any]:
     )
     return {
         "total_shadow_orders": total,
-        "monitoring_count": sum(1 for o in orders if o["status"] in ("WORKING_MONITORING", "ARMED_SHIELD", "TRAILING_ACTIVE")),
+        "monitoring_count": sum(
+            1 for o in orders
+            if o["status"] in ("WORKING_MONITORING", "ARMED_SHIELD", "TRAILING_ACTIVE", "TRANCHES_ACTIVE")
+        ),
         "touched_count": len(touched),
         "protected_events_count": len(protected),
         "alpaca_orders_routed": len(executed_alpaca),
+        "tranches_executed_total": tranches_sent,
+        "zone_breakdown": {"zone_1_safe": z1, "zone_2_trailing": z2, "zone_3_tranches": z3},
+        "avg_spread_bps": avg_spread_bps,
         "total_capital_saved_usd": total_saved,
         "avg_broker_volume_preserved_pct": avg_vol_preserved,
     }
+
+
+DEFAULT_FORWARD_TICKERS = [
+    "NVDA", "TSLA", "AAPL", "MSFT", "META", "AMZN",
+    "AMD", "ASML", "GOOGL", "SMCI", "INTC", "NFLX",
+    "JPM", "COIN", "PLTR",
+]
+
+
+def get_forward_config() -> Dict[str, Any]:
+    conn = _get_conn()
+    try:
+        row = conn.execute("SELECT * FROM forward_config WHERE id = 1").fetchone()
+        if not row:
+            cfg = {
+                "enabled": False,
+                "auto_seed_daily": True,
+                "poll_interval_sec": 60,
+                "discount_pct": 1.8,
+                "notional_usd": 2000.0,
+                "protection_mode": "ADAPTIVE_AUTO",
+                "tickers": list(DEFAULT_FORWARD_TICKERS),
+                "last_poll_at": None,
+                "last_seed_date": None,
+                "updated_at": int(time.time()),
+            }
+            save_forward_config(cfg)
+            return cfg
+        return {
+            "enabled": bool(row["enabled"]),
+            "auto_seed_daily": bool(row["auto_seed_daily"]),
+            "poll_interval_sec": int(row["poll_interval_sec"]),
+            "discount_pct": float(row["discount_pct"]),
+            "notional_usd": float(row["notional_usd"]),
+            "protection_mode": row["protection_mode"],
+            "tickers": json.loads(row["tickers_json"] or "[]") or list(DEFAULT_FORWARD_TICKERS),
+            "last_poll_at": row["last_poll_at"],
+            "last_seed_date": row["last_seed_date"],
+            "updated_at": row["updated_at"],
+        }
+    finally:
+        conn.close()
+
+
+def save_forward_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    conn = _get_conn()
+    now_ts = int(time.time())
+    try:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO forward_config (
+                id, enabled, auto_seed_daily, poll_interval_sec, discount_pct,
+                notional_usd, protection_mode, tickers_json,
+                last_poll_at, last_seed_date, updated_at
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                1 if cfg.get("enabled") else 0,
+                1 if cfg.get("auto_seed_daily", True) else 0,
+                max(15, min(900, int(cfg.get("poll_interval_sec", 60)))),
+                max(0.2, min(15.0, float(cfg.get("discount_pct", 1.8)))),
+                max(250.0, min(25000.0, float(cfg.get("notional_usd", 2000.0)))),
+                str(cfg.get("protection_mode", "ADAPTIVE_AUTO")),
+                json.dumps(cfg.get("tickers") or list(DEFAULT_FORWARD_TICKERS)),
+                cfg.get("last_poll_at"),
+                cfg.get("last_seed_date"),
+                now_ts,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_forward_config()
+
+
+def save_forward_session(session: Dict[str, Any]) -> None:
+    conn = _get_conn()
+    try:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO forward_sessions (
+                session_id, session_date, created_at, protection_mode,
+                discount_pct, notional_usd, universe_json, orders_created, status, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session["session_id"],
+                session["session_date"],
+                int(session.get("created_at", int(time.time()))),
+                session.get("protection_mode", "ADAPTIVE_AUTO"),
+                float(session.get("discount_pct", 1.8)),
+                float(session.get("notional_usd", 2000.0)),
+                json.dumps(session.get("universe", [])),
+                int(session.get("orders_created", 0)),
+                session.get("status", "ACTIVE"),
+                session.get("notes", ""),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_forward_sessions(limit: int = 30) -> List[Dict[str, Any]]:
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM forward_sessions ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [
+            {
+                "session_id": r["session_id"],
+                "session_date": r["session_date"],
+                "created_at": r["created_at"],
+                "protection_mode": r["protection_mode"],
+                "discount_pct": r["discount_pct"],
+                "notional_usd": r["notional_usd"],
+                "universe": json.loads(r["universe_json"] or "[]"),
+                "orders_created": r["orders_created"],
+                "status": r["status"],
+                "notes": r["notes"] or "",
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def export_shadow_orders_csv() -> str:
+    orders = list_shadow_orders(limit=1000)
+    buf = io.StringIO()
+    fields = [
+        "order_id", "session_id", "created_at_utc", "symbol", "side", "quantity",
+        "limit_price", "protection_mode", "execution_zone", "earnings_active",
+        "status", "std_touched", "std_fill_price", "smart_fill_price",
+        "smart_filled_qty", "tranches_count", "tranches_detail",
+        "last_market_price", "last_spread_bps", "toxicity_at_touch",
+        "capital_saved_usd", "value_added_pct", "broker_volume_preserved_pct",
+        "alpaca_order_id", "alpaca_order_status", "receipt_id", "deterministic_sha256",
+        "status_note",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fields)
+    writer.writeheader()
+    for o in orders:
+        rec = o.get("audit_receipt") or {}
+        trs = o.get("tranches") or []
+        tr_txt = " | ".join(
+            f"T{t.get('tranche')}({t.get('pct')}%): {t.get('qty')}@${t.get('price')} [{t.get('alpaca_order_id') or 'shadow'}]"
+            for t in trs
+        )
+        writer.writerow({
+            "order_id": o["order_id"],
+            "session_id": o.get("session_id") or "",
+            "created_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(o["created_at"])),
+            "symbol": o["symbol"],
+            "side": o["side"],
+            "quantity": o["quantity"],
+            "limit_price": o["limit_price"],
+            "protection_mode": o["protection_mode"],
+            "execution_zone": o.get("execution_zone") or "PENDING",
+            "earnings_active": int(bool(o.get("earnings_active"))),
+            "status": o["status"],
+            "std_touched": int(bool(o.get("std_touched"))),
+            "std_fill_price": o.get("std_fill_price") if o.get("std_fill_price") is not None else "",
+            "smart_fill_price": o.get("smart_fill_price") if o.get("smart_fill_price") is not None else "",
+            "smart_filled_qty": o.get("smart_filled_qty", 0.0),
+            "tranches_count": len(trs),
+            "tranches_detail": tr_txt,
+            "last_market_price": o.get("last_market_price") if o.get("last_market_price") is not None else "",
+            "last_spread_bps": o.get("last_spread_bps") if o.get("last_spread_bps") is not None else "",
+            "toxicity_at_touch": o.get("toxicity_at_touch") if o.get("toxicity_at_touch") is not None else "",
+            "capital_saved_usd": o.get("capital_saved_usd", 0.0),
+            "value_added_pct": o.get("value_added_pct", 0.0),
+            "broker_volume_preserved_pct": o.get("broker_volume_preserved_pct", 100.0),
+            "alpaca_order_id": o.get("alpaca_order_id") or "",
+            "alpaca_order_status": o.get("alpaca_order_status") or "",
+            "receipt_id": rec.get("receipt_id") or "",
+            "deterministic_sha256": rec.get("deterministic_sha256") or "",
+            "status_note": o.get("status_note") or "",
+        })
+    return buf.getvalue()
 
 
 # --- Benchmark Masivo Histórico ---

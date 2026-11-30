@@ -9,6 +9,7 @@ Servidor API B2B v5.0 · ShieldOrder Execution Suite (Tail-Precision 3-Zone Adap
 """
 
 from __future__ import annotations
+from contextlib import asynccontextmanager
 import time
 import uuid
 from pathlib import Path
@@ -56,12 +57,25 @@ from lab_db import (
     get_shadow_orders_summary,
     get_latest_benchmark_run,
     export_latest_benchmark_csv,
+    export_shadow_orders_csv,
 )
 from benchmark_engine import run_historical_benchmark
+from forward_tester import forward_autopilot, launch_daily_forward_session
+
+
+@asynccontextmanager
+async def app_lifespan(app: FastAPI):
+    await forward_autopilot.startup_if_enabled()
+    try:
+        yield
+    finally:
+        forward_autopilot.stop()
+
 
 app = FastAPI(
     title="ShieldOrder B2B v5.0 · Tail-Precision Adaptive Smart Limit & Pre-Trade OMS API",
     version="5.0.0",
+    lifespan=app_lifespan,
     description=(
         "Infraestructura B2B integrable en el Order Ticket y OMS de brókers: "
         "Motor Adaptativo 3 Zonas (Tail-Precision Tox >= 75/100, Suelo Dinámico Causal Flex y Tramos Graduales 30/35/35), "
@@ -637,6 +651,66 @@ async def api_export_benchmark_csv():
         content=csv_text,
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=shieldorder-real-benchmark.csv"},
+    )
+
+
+class ForwardSeedRequest(BaseModel):
+    tickers: Optional[List[str]] = None
+    discount_pct: float = Field(default=1.8, ge=0.2, le=15.0)
+    notional_usd: float = Field(default=2000.0, ge=250.0, le=25000.0)
+    protection_mode: str = "ADAPTIVE_AUTO"
+    force: bool = False
+
+
+class ForwardAutopilotRequest(BaseModel):
+    enabled: bool = True
+    auto_seed_daily: bool = True
+    poll_interval_sec: int = Field(default=60, ge=15, le=900)
+    discount_pct: float = Field(default=1.8, ge=0.2, le=15.0)
+    notional_usd: float = Field(default=2000.0, ge=250.0, le=25000.0)
+    protection_mode: str = "ADAPTIVE_AUTO"
+    tickers: Optional[List[str]] = None
+
+
+@app.get("/api/v1/forward-test/status", tags=["9. Forward Test Automatizado (Alpaca Paper)"])
+async def api_forward_test_status():
+    return await forward_autopilot.get_status()
+
+
+@app.post("/api/v1/forward-test/seed-now", tags=["9. Forward Test Automatizado (Alpaca Paper)"])
+async def api_forward_test_seed_now(req: ForwardSeedRequest = ForwardSeedRequest()):
+    try:
+        return await launch_daily_forward_session(
+            tickers=req.tickers,
+            discount_pct=req.discount_pct,
+            notional_usd=req.notional_usd,
+            protection_mode=req.protection_mode,
+            force=req.force,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error lanzando sesión de Forward Test: {exc}")
+
+
+@app.post("/api/v1/forward-test/autopilot", tags=["9. Forward Test Automatizado (Alpaca Paper)"])
+async def api_forward_test_autopilot(req: ForwardAutopilotRequest):
+    return await forward_autopilot.configure(
+        enabled=req.enabled,
+        auto_seed_daily=req.auto_seed_daily,
+        poll_interval_sec=req.poll_interval_sec,
+        discount_pct=req.discount_pct,
+        notional_usd=req.notional_usd,
+        protection_mode=req.protection_mode,
+        tickers=req.tickers,
+    )
+
+
+@app.get("/api/v1/forward-test/export-csv", tags=["9. Forward Test Automatizado (Alpaca Paper)"])
+async def api_forward_test_export_csv():
+    csv_text = export_shadow_orders_csv()
+    return PlainTextResponse(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=shieldorder-live-forward-test.csv"},
     )
 
 

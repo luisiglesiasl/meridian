@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261129-15" />
+  <link rel="stylesheet" href="/styles.css?v=20261130-16" />
 </head>
 <body>
   <!-- BARRA SUPERIOR ESTILO INTERACTIVE BROKERS -->
@@ -701,8 +701,87 @@
           </div>
 
           <div id="shadowOrdersTableWrap" class="orders-table-wrap" style="margin-top:12px;">
-            <p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba para compararla en tiempo real contra Alpaca.</p>
+            <p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba o inicia una cesta diaria del Forward Test.</p>
           </div>
+        </div>
+
+        <!-- BLOQUE A2: FORWARD TEST AUTOMATIZADO EN VIVO (TRACK RECORD 2-4 SEMANAS · ALPACA PAPER) -->
+        <div class="white-card" style="margin-top:14px;">
+          <div class="orders-head">
+            <div>
+              <span class="exec-eyebrow" style="margin-bottom:3px;">LIVE OUT-OF-SAMPLE TRACK RECORD · TRAMOS REALES 30/35/35 + EARNINGS GUARD</span>
+              <h3>Forward Test Diario Automatizado (Alpaca Paper Trading)</h3>
+              <p class="muted-sm">Lanza cestas diarias sobre acciones líquidas EE.UU., vigila spreads reales Bid/Ask en segundo plano, ejecuta tramos parciales 30/35/35 en Alpaca y guarda recibos SHA-256 exportables para reuniones B2B.</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span id="fwdAutopilotPill" class="pill pill-slate">AUTOPILOT EN PAUSA</span>
+              <button type="button" id="btnToggleAutopilot" class="ib-btn-blue">Activar Autopilot</button>
+              <button type="button" id="btnSeedForwardNow" class="ib-btn-outline-sm">Lanzar Cesta Hoy</button>
+              <a href="/api/v1/forward-test/export-csv" target="_blank" class="ib-btn-outline-sm" style="text-decoration:none;display:inline-flex;align-items:center;">Exportar Track Record CSV</a>
+            </div>
+          </div>
+
+          <div class="fwd-config-grid">
+            <div>
+              <label class="ib-label">NOCIONAL / ORDEN ($)</label>
+              <input id="fwdNotional" type="number" min="250" max="25000" step="250" value="2000" class="ib-input" />
+            </div>
+            <div>
+              <label class="ib-label">DESCUENTO LÍMITE (%)</label>
+              <input id="fwdDiscount" type="number" min="0.2" max="15" step="0.2" value="1.8" class="ib-input" />
+            </div>
+            <div>
+              <label class="ib-label">VIGILANCIA (SEG.)</label>
+              <input id="fwdPollSec" type="number" min="15" max="900" step="15" value="60" class="ib-input" />
+            </div>
+            <div>
+              <label class="ib-label">MODO EJECUCIÓN</label>
+              <select id="fwdMode" class="ib-select">
+                <option value="ADAPTIVE_AUTO" selected>Auto Adaptativo (3 Zonas)</option>
+                <option value="SMART_TRANCHES">Tramos 30/35/35</option>
+                <option value="TRAILING_FLOOR">Suelo Dinámico Flex</option>
+                <option value="INVALIDATE">Invalidar Orden</option>
+              </select>
+            </div>
+            <div style="grid-column: span 2;">
+              <label class="ib-label">UNIVERSO DE ACCIONES (SEPARADAS POR COMA)</label>
+              <input id="fwdTickers" type="text" class="ib-input" value="NVDA, TSLA, AAPL, MSFT, META, AMZN, AMD, ASML, GOOGL, SMCI, INTC, NFLX, JPM, COIN, PLTR" />
+            </div>
+          </div>
+
+          <label class="guard-chk-row" style="margin-top:8px;">
+            <input type="checkbox" id="chkFwdAutoSeed" checked />
+            <span>Sembrar cesta diaria automáticamente en cada apertura oficial de NYSE/NASDAQ (según reloj Alpaca)</span>
+          </label>
+
+          <div id="fwdStatusMsg" class="muted-sm" style="margin-top:8px;">
+            Cargando estado del Forward Test automatizado...
+          </div>
+
+          <div class="exec-kpi-grid" style="margin-top:10px;">
+            <div class="exec-kpi-box">
+              <span>Sesiones Registradas</span>
+              <strong id="fwdSessionsCount">0</strong>
+              <small id="fwdLastPollLbl">Última evaluación: --</small>
+            </div>
+            <div class="exec-kpi-box">
+              <span>Distribución 3 Zonas (Toques)</span>
+              <strong id="fwdZonesBreakdown">Z1: 0 · Z2: 0 · Z3: 0</strong>
+              <small id="fwdTouchedLbl">0 toques reales en vivo</small>
+            </div>
+            <div class="exec-kpi-box">
+              <span>Tramos Reales 30/35/35 Enviados</span>
+              <strong id="fwdTranchesTotal">0</strong>
+              <small id="fwdAvgSpreadLbl">Spread medio real: --</small>
+            </div>
+            <div class="exec-kpi-box highlight">
+              <span>Track Record Acumulado (A/B)</span>
+              <strong id="fwdNetSaved">$0.00</strong>
+              <small id="fwdVolPreservedLbl">Vol. bróker preservado: 100%</small>
+            </div>
+          </div>
+
+          <div id="fwdSessionsTableWrap" class="orders-table-wrap" style="margin-top:10px;"></div>
         </div>
 
         <!-- BLOQUE B: ESTUDIO CUANTITATIVO HISTÓRICO MASIVO (DATOS REALES 2 AÑOS · 20 ACCIONES) -->
@@ -1015,6 +1094,6 @@
     </aside>
   </main>
 
-  <script src="/app.js?v=20261129-15"></script>
+  <script src="/app.js?v=20261130-16"></script>
 </body>
 </html>
