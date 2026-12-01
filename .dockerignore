@@ -1,0 +1,11 @@
+.git
+.github
+backend/.venv
+backend/data
+__pycache__
+*.pyc
+*.pdf
+.env
+backend/.env
+docs/assets
+tests

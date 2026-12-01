@@ -1,0 +1,31 @@
+name: ShieldOrder CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Run v5.1 deterministic engine, causality & B2B API tests
+        run: pytest -v tests/test_engine_v5.py
+
+      - name: Run sub-millisecond pre-trade latency benchmark
+        run: python backend/benchmark_latency.py

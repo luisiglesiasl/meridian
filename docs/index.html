@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShieldOrder v5.1 · Interactive Visual Showcase &amp; 3-Zone Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #071222;
+      --navy-2: #0f2342;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --bg: #f8fafc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.55;
+    }
+    .topbar {
+      background: var(--navy);
+      color: #fff;
+      border-bottom: 1px solid rgba(148,163,184,0.2);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 13px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: #34d399;
+      background: rgba(16,185,129,0.16);
+      border: 1px solid rgba(16,185,129,0.4);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+    .nav-links {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .nav-links a:hover { color: #ffffff; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-outline { background: transparent; color: #fff; border-color: rgba(255,255,255,0.28); }
+    .btn-outline:hover { background: rgba(255,255,255,0.08); }
+    .btn-light { background: #fff; color: var(--navy); border-color: var(--border); }
+    .btn-light:hover { background: #f1f5f9; }
+
+    .hero {
+      background: linear-gradient(135deg, #071222 0%, #0f2342 58%, #163666 100%);
+      color: #fff;
+      padding: 52px 22px 46px 22px;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+    .kicker {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      background: rgba(59,130,246,0.16);
+      border: 1px solid rgba(147,197,253,0.35);
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin-bottom: 14px;
+    }
+    .hero h1 {
+      font-size: clamp(28px, 4vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+      max-width: 860px;
+    }
+    .hero p {
+      color: #cbd5e1;
+      font-size: 16px;
+      max-width: 780px;
+      margin-top: 14px;
+    }
+    .hero-ctas {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 22px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 28px;
+    }
+    .kpi {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-top: 3px solid #3b82f6;
+      border-radius: 9px;
+      padding: 16px;
+    }
+    .kpi.em { border-top-color: #10b981; }
+    .kpi .val { font-size: 28px; font-weight: 800; }
+    .kpi.em .val { color: #34d399; }
+    .kpi .lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #93c5fd; margin-top: 4px; }
+    .kpi .sub { font-size: 12px; color: #cbd5e1; margin-top: 3px; }
+
+    section.sec { padding: 42px 22px; }
+    .sec-head { margin-bottom: 20px; }
+    .sec-eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+    .sec-head h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+    .sec-head p { color: var(--muted); font-size: 14.5px; margin-top: 4px; max-width: 780px; }
+
+    .card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 1px 3px rgba(15,23,42,0.04);
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .sim-control { margin-bottom: 14px; }
+    .sim-control label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 5px;
+    }
+    .sim-control input[type="range"] { width: 100%; accent-color: var(--blue); }
+    .zone-output {
+      border-radius: 10px;
+      padding: 18px;
+      border: 1.5px solid var(--border);
+      transition: all 0.2s ease;
+    }
+    .zone-output.z1 { background: var(--green-soft); border-color: #6ee7b7; }
+    .zone-output.z2 { background: var(--amber-soft); border-color: #fcd34d; }
+    .zone-output.z3 { background: var(--red-soft); border-color: #fca5a5; }
+    .zone-pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 4px;
+      color: #fff;
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+    }
+    .z1 .zone-pill { background: var(--green); }
+    .z2 .zone-pill { background: var(--amber); }
+    .z3 .zone-pill { background: var(--red); }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      background: #0b192c;
+      color: #e2e8f0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      margin-top: 12px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+    .mono .g { color: #34d399; }
+    .mono .b { color: #93c5fd; }
+
+    .svg-frame {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      overflow: hidden;
+    }
+    .svg-frame img { width: 100%; height: auto; display: block; border-radius: 6px; }
+
+    .gallery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .shot-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .shot-card img { width: 100%; height: auto; display: block; border-bottom: 1px solid var(--border); }
+    .shot-meta { padding: 12px 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .shot-meta h4 { font-size: 14px; font-weight: 700; }
+    .shot-meta p { font-size: 12px; color: var(--muted); }
+
+    .calc-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .ck-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .ck-box.hi { background: var(--green-soft); border-color: #a7f3d0; }
+    .ck-box span { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+    .ck-box strong { display: block; font-size: 22px; font-weight: 800; color: var(--text); margin-top: 2px; }
+    .ck-box.hi strong { color: #047857; }
+
+    footer {
+      background: var(--navy);
+      color: #cbd5e1;
+      padding: 28px 22px;
+      margin-top: 30px;
+    }
+    footer .container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+    }
+    footer a { color: #93c5fd; text-decoration: none; font-weight: 600; }
+    @media (max-width: 900px) {
+      .kpi-grid, .grid-2, .gallery-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>ShieldOrder</span>
+        <span class="brand-tag">v5.1 · Tail-Precision Engine</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#simulator">3-Zone Simulator</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#evidence">Empirical Proof</a>
+        <a href="#screens">Live UI</a>
+        <a href="#economics">Broker ROI</a>
+        <a href="https://shieldorder-b2b-portal.onrender.com" target="_blank" class="btn btn-primary">Launch Full Live App &rarr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="container">
+      <span class="kicker">B2B Pre-Trade Execution Infrastructure · Built by Luis Iglesias</span>
+      <h1>Context-Aware Smart Limit Orders That Protect Clients &amp; Preserve 99.64% Broker Volume</h1>
+      <p>
+        A deterministic (<strong>p99 = 0.17 ms</strong>) OMS sidecar validated causally on <strong>45,376 real Alpaca SIP limit orders (2021–2026)</strong>. Stops retail limit orders from absorbing institutional crash dumps while keeping brokerage trade flow virtually intact.
+      </p>
+      <div class="hero-ctas">
+        <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek" target="_blank" class="btn btn-primary">Open Live NVDA Crash Replay</a>
+        <a href="https://shieldorder-b2b-portal.onrender.com/docs" target="_blank" class="btn btn-outline">Swagger OMS API Docs</a>
+        <a href="https://github.com/luisiglesiasl/smartlimitsorders" target="_blank" class="btn btn-outline">View GitHub Repository</a>
+        <a href="https://www.linkedin.com/in/luisiglesias2026/" target="_blank" class="btn btn-outline">LinkedIn Profile</a>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi em">
+          <div class="val">99.64%</div>
+          <div class="lbl">Broker Volume Preserved</div>
+          <div class="sub">92% healthy fills + 95.5% toxic re-entry</div>
+        </div>
+        <div class="kpi">
+          <div class="val">+1.17%</div>
+          <div class="lbl">20d Alpha (Tox &ge; 85)</div>
+          <div class="sub">t = +4.31 (p &lt; 0.0001) vs. Blind Limit</div>
+        </div>
+        <div class="kpi">
+          <div class="val">+7.1 pp</div>
+          <div class="lbl">CVaR 5% Tail Risk Cut</div>
+          <div class="sub">Worst drawdown -28.89% &rarr; -21.82%</div>
+        </div>
+        <div class="kpi">
+          <div class="val">0.10 ms</div>
+          <div class="lbl">Measured Mean Latency</div>
+          <div class="sub">9,627 evals/sec · SHA-256 MiFID II</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE 3-ZONE SIMULATOR -->
+  <section class="sec" id="simulator">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-eyebrow">Interactive Sandbox</div>
+        <h2>Test the Tail-Precision 3-Zone Router in Real Time</h2>
+        <p>Drag the live market telemetry sliders at the exact millisecond a client's limit order is touched to see how ShieldOrder v5.1 routes execution deterministically.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="sim-control">
+            <label><span>Composite Toxicity Score (7 Microstructure Signals)</span><strong id="lblSimTox">86 / 100</strong></label>
+            <input id="simTox" type="range" min="0" max="100" step="1" value="86" />
+          </div>
+          <div class="sim-control">
+            <label><span>Opening / Shock Gap (%)</span><strong id="lblSimGap">12.5%</strong></label>
+            <input id="simGap" type="range" min="0" max="25" step="0.5" value="12.5" />
+          </div>
+          <div class="sim-control">
+            <label><span>Relative Institutional Volume (RVOL)</span><strong id="lblSimRvol">3.4x</strong></label>
+            <input id="simRvol" type="range" min="0.5" max="6.0" step="0.1" value="3.4" />
+          </div>
+          <div class="sim-control" style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+            <input id="simEarn" type="checkbox" />
+            <label for="simEarn" style="margin:0;cursor:pointer;">Active Earnings / Catalyst Window ([-1d, +2d])</label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+            <button class="btn btn-light" onclick="presetSim(19, 0.1, 1.1, false)">Preset: AAPL Healthy</button>
+            <button class="btn btn-light" onclick="presetSim(78, 2.2, 2.5, true)">Preset: ASML Shock</button>
+            <button class="btn btn-light" onclick="presetSim(87, 12.5, 3.8, false)">Preset: NVDA DeepSeek</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="zoneOut" class="zone-output z3">
+            <span id="zonePill" class="zone-pill">ZONE 3 · STRUCTURAL CRASH</span>
+            <h3 id="zoneTitle" style="font-size:18px;margin-bottom:6px;">Metric-Gated Adaptive Tranches (30% / 35% / 35%)</h3>
+            <p id="zoneDesc" style="font-size:13.5px;color:#334155;">Severe toxicity or structural gap (&ge;6%) detected. Holds blind fill and executes 3 child orders sequentially only as live toxicity cools (+3% flex cap).</p>
+          </div>
+          <div id="omsPreview" class="mono"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section class="sec" id="architecture" style="background:#fff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-eyebrow">Step-by-Step Lifecycle</div>
+        <h2>Deterministic OMS Sidecar Architecture</h2>
+        <p>Deployed inside a broker's private VPC via Docker with zero client data egress and zero LLM dependency in the execution critical path.</p>
+      </div>
+      <div class="svg-frame">
+        <img src="assets/architecture-3zone.svg" alt="ShieldOrder 3-Zone Step-by-Step Execution Architecture" />
+      </div>
+    </div>
+  </section>
+
+  <!-- EMPIRICAL VALIDATION -->
+  <section class="sec" id="evidence">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-eyebrow">Empirical Proof · Zero Look-Ahead Bias</div>
+        <h2>45,376 Real Alpaca SIP Orders (2021–2026)</h2>
+        <p>Threshold sweep proving why naive shields (Tox &ge; 60) destroy returns due to US equity mean reversion, while Tail-Precision (Tox &ge; 75–85) delivers +1.17% alpha (t = +4.31) and cuts CVaR 5% by +7.1 pp.</p>
+      </div>
+      <div class="svg-frame">
+        <img src="assets/threshold-inflection-chart.svg" alt="Alpaca SIP 45,376-Order Threshold Inflection Curve" />
+      </div>
+    </div>
+  </section>
+
+  <!-- LIVE UI SCREENSHOTS -->
+  <section class="sec" id="screens" style="background:#fff;border-top:1px solid var(--border);border-bottom:1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-eyebrow">Working Product · Deployed on Render</div>
+        <h2>Interactive Trading Portal, Pre-Trade Analytics &amp; Alpaca Live Lab</h2>
+        <p>Click any screenshot to open that exact view live in the deployed web application.</p>
+      </div>
+      <div class="gallery-grid">
+        <div class="shot-card">
+          <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek" target="_blank">
+            <img src="assets/screen-trade-nvda-crash.png" alt="NVDA DeepSeek Crash 3-Zone Replay" />
+          </a>
+          <div class="shot-meta">
+            <div>
+              <h4>Trade Ticket &amp; NVDA DeepSeek (-17%) Replay</h4>
+              <p>Zone 3 Metric Tranches (30/35/35) vs. Blind Limit (+3.23% lift, 100% volume)</p>
+            </div>
+            <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek" target="_blank" class="btn btn-light">Open &rarr;</a>
+          </div>
+        </div>
+
+        <div class="shot-card">
+          <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek&view=pretrade" target="_blank">
+            <img src="assets/screen-pretrade-portfolio.png" alt="Pre-Trade Portfolio Impact Modal" />
+          </a>
+          <div class="shot-meta">
+            <div>
+              <h4>Pre-Trade Portfolio Impact Overlay</h4>
+              <p>Interactive 12M threshold bands for Weight, Expected Return, Beta &amp; Volatility</p>
+            </div>
+            <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek&view=pretrade" target="_blank" class="btn btn-light">Open &rarr;</a>
+          </div>
+        </div>
+
+        <div class="shot-card">
+          <a href="https://shieldorder-b2b-portal.onrender.com/?view=executive" target="_blank">
+            <img src="assets/screen-b2b-executive.png" alt="B2B Executive ROI Console & MiFID II Ledger" />
+          </a>
+          <div class="shot-meta">
+            <div>
+              <h4>B2B Executive ROI Console &amp; MiFID II Ledger</h4>
+              <p>Broker P&amp;L model (+$2.62M/yr) + immutable SHA-256 compliance receipts</p>
+            </div>
+            <a href="https://shieldorder-b2b-portal.onrender.com/?view=executive" target="_blank" class="btn btn-light">Open &rarr;</a>
+          </div>
+        </div>
+
+        <div class="shot-card">
+          <a href="https://shieldorder-b2b-portal.onrender.com/?view=livelab" target="_blank">
+            <img src="assets/screen-live-lab-alpaca.png" alt="Live Lab Alpaca Paper Trading Forward Test" />
+          </a>
+          <div class="shot-meta">
+            <div>
+              <h4>Live Lab · Automated Alpaca Paper Forward Test</h4>
+              <p>Real-time A/B shadow baskets, Bid/Ask spreads, 30/35/35 child fills &amp; CSV audit</p>
+            </div>
+            <a href="https://shieldorder-b2b-portal.onrender.com/?view=livelab" target="_blank" class="btn btn-light">Open &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE BROKER ECONOMICS -->
+  <section class="sec" id="economics">
+    <div class="container">
+      <div class="sec-head">
+        <div class="sec-eyebrow">CFO / CPO Unit Economics</div>
+        <h2>Interactive Broker Volume &amp; P&amp;L Calculator</h2>
+        <p>Quantify how Tail-Precision calibration resolves brokerage volume cannibalization while driving net P&amp;L expansion.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="sim-control">
+            <label><span>Active Retail Accounts</span><strong id="lblAcc">250,000</strong></label>
+            <input id="inAcc" type="range" min="25000" max="1000000" step="25000" value="250000" />
+          </div>
+          <div class="sim-control">
+            <label><span>Monthly Limit Order Volume ($M)</span><strong id="lblVol">$850M</strong></label>
+            <input id="inVol" type="range" min="100" max="5000" step="50" value="850" />
+          </div>
+          <div class="sim-control">
+            <label><span>Adaptive 3-Zone Mode Adoption (%)</span><strong id="lblPro">100%</strong></label>
+            <input id="inPro" type="range" min="0" max="100" step="5" value="100" />
+          </div>
+          <div class="sim-control">
+            <label><span>Premium Tier Subscription Adoption (@ $7.99/mo)</span><strong id="lblPrem">6.5%</strong></label>
+            <input id="inPrem" type="range" min="0" max="15" step="0.5" value="6.5" />
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:16px;margin-bottom:4px;">Projected Annual Broker Impact</h3>
+          <p style="font-size:12.5px;color:var(--muted);">Calibrated to the 8.0% empirical toxic-touch share and 95.5% adaptive re-entry fill rate.</p>
+          <div class="calc-kpis">
+            <div class="ck-box hi">
+              <span>Global Volume Preserved</span>
+              <strong id="outVolPres">99.64%</strong>
+            </div>
+            <div class="ck-box hi">
+              <span>Net Annual P&amp;L Uplift</span>
+              <strong id="outNetPnl">+$2.67M / yr</strong>
+            </div>
+            <div class="ck-box">
+              <span>Client Capital Protected</span>
+              <strong id="outSaved">$55.5M / yr</strong>
+            </div>
+            <div class="ck-box">
+              <span>Premium Tier ARR</span>
+              <strong id="outArr">$1.56M / yr</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <div><strong>ShieldOrder v5.1</strong> · Built by <strong>Luis Iglesias</strong> (San Francisco / New York · Data Analytics, Strategy &amp; FinTech Engineering)</div>
+      <div style="display:flex;gap:16px;">
+        <a href="https://github.com/luisiglesiasl/smartlimitsorders" target="_blank">GitHub Repo</a>
+        <a href="https://shieldorder-b2b-portal.onrender.com" target="_blank">Live Render Portal</a>
+        <a href="https://www.linkedin.com/in/luisiglesias2026/" target="_blank">LinkedIn</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function updateSim() {
+      const tox = parseInt(document.getElementById("simTox").value, 10);
+      const gap = parseFloat(document.getElementById("simGap").value);
+      const rvol = parseFloat(document.getElementById("simRvol").value);
+      const earn = document.getElementById("simEarn").checked;
+
+      document.getElementById("lblSimTox").textContent = `${tox} / 100`;
+      document.getElementById("lblSimGap").textContent = `${gap.toFixed(1)}%`;
+      document.getElementById("lblSimRvol").textContent = `${rvol.toFixed(1)}x`;
+
+      const isDang = tox >= 75 || gap >= 6.0 || (earn && ((tox >= 63) || (rvol >= 2.1 && tox >= 48)));
+      const out = document.getElementById("zoneOut");
+      const pill = document.getElementById("zonePill");
+      const title = document.getElementById("zoneTitle");
+      const desc = document.getElementById("zoneDesc");
+
+      let zone = "ZONE_1_SAFE", action = "ROUTE_TO_EXCHANGE", vol = 100.0;
+      if (!isDang) {
+        out.className = "zone-output z1";
+        pill.textContent = "ZONE 1 · HEALTHY FLOW (~92% OF TOUCHES)";
+        title.textContent = "Immediate 100% Limit Execution (Zero Drag)";
+        desc.textContent = "Normal pullback detected. Order routes directly to the exchange without delay, preserving 100% broker volume and capturing US equity mean reversion.";
+      } else if (tox >= 82 || gap >= 6.0) {
+        zone = "ZONE_3_METRIC_TRANCHES";
+        action = "SMART_TRANCHES";
+        vol = 95.5;
+        out.className = "zone-output z3";
+        pill.textContent = "ZONE 3 · STRUCTURAL CRASH (~5% OF TOUCHES)";
+        title.textContent = "Metric-Gated Adaptive Tranches (30% / 35% / 35%)";
+        desc.textContent = "Severe liquidation or opening gap detected. Blind entry is blocked and capital deploys in 3 child orders only as causal toxicity cools (+3% flex cap). +1.17% alpha (t = +4.31).";
+      } else {
+        zone = "ZONE_2_TRAILING_FLOOR";
+        action = "TRAILING_FLOOR";
+        vol = 97.1;
+        out.className = "zone-output z2";
+        pill.textContent = "ZONE 2 · MODERATE-HIGH STRESS (~3% OF TOUCHES)";
+        title.textContent = "Causal Trailing Floor Flex (+1.8% Rebound, +3% Cap)";
+        desc.textContent = "Elevated selling velocity or earnings shock detected. Tracks the intraday trough causally and fills 100% upon confirmed +1.8% turn. 97.1% event fill rate.";
+      }
+
+      const hashSeed = ((tox * 7919 + Math.round(gap * 100) * 104729 + Math.round(rvol * 10) * 31337 + (earn ? 997 : 1)) >>> 0).toString(16).padStart(8, "0");
+      document.getElementById("omsPreview").innerHTML =
+        `{<br>` +
+        `  <span class="b">"protocol"</span>: "smart-oms/v5.0",<br>` +
+        `  <span class="b">"execution_zone"</span>: <span class="g">"${zone}"</span>,<br>` +
+        `  <span class="b">"oms_action"</span>: <span class="g">"${action}"</span>,<br>` +
+        `  <span class="b">"broker_volume_preserved_pct"</span>: ${vol.toFixed(1)},<br>` +
+        `  <span class="b">"evaluation_latency_ms"</span>: 0.10,<br>` +
+        `  <span class="b">"compliance_receipt"</span>: { "receipt_id": "SHD-AUD-${hashSeed.toUpperCase()}", "framework": "MiFID II Art. 27" }<br>` +
+        `}`;
+    }
+
+    function presetSim(tox, gap, rvol, earn) {
+      document.getElementById("simTox").value = tox;
+      document.getElementById("simGap").value = gap;
+      document.getElementById("simRvol").value = rvol;
+      document.getElementById("simEarn").checked = earn;
+      updateSim();
+    }
+
+    function updateEcon() {
+      const acc = parseInt(document.getElementById("inAcc").value, 10);
+      const volM = parseFloat(document.getElementById("inVol").value);
+      const pro = parseFloat(document.getElementById("inPro").value) / 100.0;
+      const prem = parseFloat(document.getElementById("inPrem").value) / 100.0;
+
+      document.getElementById("lblAcc").textContent = acc.toLocaleString("en-US");
+      document.getElementById("lblVol").textContent = `$${volM.toLocaleString("en-US")}M`;
+      document.getElementById("lblPro").textContent = `${Math.round(pro * 100)}%`;
+      document.getElementById("lblPrem").textContent = `${(prem * 100).toFixed(1)}%`;
+
+      const annVol = volM * 12 * 1e6;
+      const annRev = annVol * 0.00065;
+      const toxicShare = 0.08;
+      const retainedToxic = pro * 0.955 + (1 - pro) * 0.38;
+      const volPres = ((1 - toxicShare) + toxicShare * retainedToxic) * 100;
+      const saved = annVol * toxicShare * 0.068;
+      const avgRevAcc = Math.max(35, (annRev / acc) * 2.4);
+      const ltv = Math.floor(acc * 0.022) * avgRevAcc * 1.65;
+      const margin = saved * 0.22 * 0.045;
+      const arr = Math.floor(acc * prem) * 7.99 * 12;
+      const drag = annRev * toxicShare * (1 - retainedToxic);
+      const net = ltv + margin + arr - drag;
+
+      document.getElementById("outVolPres").textContent = `${volPres.toFixed(2)}%`;
+      document.getElementById("outNetPnl").textContent = `+$${(net / 1e6).toFixed(2)}M / yr`;
+      document.getElementById("outSaved").textContent = `$${(saved / 1e6).toFixed(1)}M / yr`;
+      document.getElementById("outArr").textContent = `$${(arr / 1e6).toFixed(2)}M / yr`;
+    }
+
+    ["simTox", "simGap", "simRvol", "simEarn"].forEach((id) => document.getElementById(id).addEventListener("input", updateSim));
+    ["inAcc", "inVol", "inPro", "inPrem"].forEach((id) => document.getElementById(id).addEventListener("input", updateEcon));
+    updateSim();
+    updateEcon();
+  </script>
+</body>
+</html>

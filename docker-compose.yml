@@ -1,0 +1,19 @@
+services:
+  shieldorder-sidecar:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: shieldorder-b2b-sidecar
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Optional: connect Alpaca Paper Trading for Live Lab Forward Testing
+      # - ALPACA_API_KEY=${ALPACA_API_KEY}
+      # - ALPACA_API_SECRET=${ALPACA_API_SECRET}
+    volumes:
+      - shieldorder_data:/app/backend/data
+    restart: unless-stopped
+
+volumes:
+  shieldorder_data:

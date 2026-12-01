@@ -36,6 +36,11 @@ const state = {
 };
 
 document.addEventListener("DOMContentLoaded", async () => {
+  const params = new URLSearchParams(window.location.search);
+  const urlMode = params.get("mode");
+  if (urlMode === "pro" || urlMode === "standard") {
+    state.uiMode = urlMode;
+  }
   applyUiMode(state.uiMode);
   initIBChart();
   bindEvents();
@@ -45,9 +50,29 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateGeminiIndicator();
   await loadPortfolioState();
   await loadRealCases();
+
+  const urlCase = params.get("case");
+  if (urlCase) {
+    const found = state.realCases.find((c) => c.id === urlCase);
+    if (found) {
+      state.caseId = found.id;
+      state.symbol = found.symbol;
+      state.protectionMode = "ADAPTIVE_AUTO";
+      state.preset = "AUTO_SIGMA";
+      syncModeButtons();
+      syncPresetButtons();
+      markRibbonActive(null, found.id);
+    }
+  }
   await loadMarketAndSimulate(true);
   await refreshBrokerROI();
   startLivePolling();
+
+  const urlView = (params.get("view") || "").toLowerCase();
+  if (urlView === "executive") activateSubtab("viewExecutive");
+  else if (urlView === "livelab") activateSubtab("viewLiveLab");
+  else if (urlView === "portfolio") activateSubtab("viewPortfolio");
+  else if (urlView === "pretrade") openPreTradePopup();
 });
 
 function applyUiMode(mode) {

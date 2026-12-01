@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#071222"/>
+      <stop offset="55%" stop-color="#0f2342"/>
+      <stop offset="100%" stop-color="#173869"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(148,163,184,0.08)" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" rx="14" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="14" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="5" rx="2" fill="url(#accent)"/>
+
+  <!-- Top Eyebrow Pill -->
+  <rect x="48" y="34" width="368" height="26" rx="5" fill="rgba(59,130,246,0.16)" stroke="rgba(147,197,253,0.4)" stroke-width="1"/>
+  <text x="62" y="51" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.6" fill="#93c5fd">B2B PRE-TRADE EXECUTION ENGINE · v5.1 LIVE</text>
+
+  <!-- Title -->
+  <text x="48" y="106" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="42" font-weight="800" fill="#ffffff" letter-spacing="-0.8">ShieldOrder</text>
+  <text x="300" y="106" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="#93c5fd">Tail-Precision Smart Limit Engine</text>
+
+  <!-- Subtitle -->
+  <text x="48" y="140" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15.5" fill="#cbd5e1">Deterministic (&lt;1 ms) adverse-selection protection for brokerages — shielding retail limit orders from flash crashes</text>
+  <text x="48" y="162" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15.5" fill="#cbd5e1">&amp; earnings shocks while preserving <tspan fill="#34d399" font-weight="700">99.64% of global broker volume</tspan> with MiFID II SHA-256 audit receipts.</text>
+
+  <!-- 4 KPI Cards -->
+  <!-- KPI 1 -->
+  <rect x="48" y="194" width="262" height="94" rx="9" fill="rgba(255,255,255,0.06)" stroke="rgba(16,185,129,0.45)" stroke-width="1.2"/>
+  <rect x="48" y="194" width="262" height="4" rx="2" fill="#10b981"/>
+  <text x="66" y="232" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="29" font-weight="800" fill="#34d399">99.64%</text>
+  <text x="66" y="253" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#e2e8f0">BROKER VOLUME PRESERVED</text>
+  <text x="66" y="272" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">92% healthy + 95.5% toxic re-entry</text>
+
+  <!-- KPI 2 -->
+  <rect x="328" y="194" width="262" height="94" rx="9" fill="rgba(255,255,255,0.06)" stroke="rgba(147,197,253,0.3)" stroke-width="1.2"/>
+  <rect x="328" y="194" width="262" height="4" rx="2" fill="#3b82f6"/>
+  <text x="346" y="232" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="29" font-weight="800" fill="#ffffff">+1.17%</text>
+  <text x="346" y="253" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#e2e8f0">20-DAY ALPHA (TOX ≥ 85)</text>
+  <text x="346" y="272" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">t = +4.31 · p &lt; 0.0001 (45,376 SIP)</text>
+
+  <!-- KPI 3 -->
+  <rect x="608" y="194" width="262" height="94" rx="9" fill="rgba(255,255,255,0.06)" stroke="rgba(147,197,253,0.3)" stroke-width="1.2"/>
+  <rect x="608" y="194" width="262" height="4" rx="2" fill="#3b82f6"/>
+  <text x="626" y="232" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="29" font-weight="800" fill="#ffffff">+7.1 pp</text>
+  <text x="626" y="253" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#e2e8f0">TAIL RISK (CVaR 5%) CUT</text>
+  <text x="626" y="272" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">Worst drawdown -28.89% → -21.82%</text>
+
+  <!-- KPI 4 -->
+  <rect x="888" y="194" width="264" height="94" rx="9" fill="rgba(255,255,255,0.06)" stroke="rgba(147,197,253,0.3)" stroke-width="1.2"/>
+  <rect x="888" y="194" width="264" height="4" rx="2" fill="#f59e0b"/>
+  <text x="906" y="232" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="29" font-weight="800" fill="#fbbf24">&lt; 1 ms</text>
+  <text x="906" y="253" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#e2e8f0">DETERMINISTIC VPC SIDECAR</text>
+  <text x="906" y="272" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#94a3b8">Zero LLM in path · SHA-256 MiFID II</text>
+
+  <!-- Decorative live pulse chart on top-right -->
+  <g transform="translate(888, 28)">
+    <rect width="264" height="128" rx="8" fill="rgba(15,23,42,0.55)" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>
+    <text x="14" y="22" font-family="Segoe UI, Roboto, sans-serif" font-size="9.5" font-weight="700" fill="#93c5fd" letter-spacing="0.8">3-ZONE ADAPTIVE ROUTER</text>
+    <!-- Price drop & rebound polyline -->
+    <polyline fill="none" stroke="#ef4444" stroke-width="2.2" points="16,42 54,48 86,84 114,104"/>
+    <polyline fill="none" stroke="#10b981" stroke-width="2.6" points="114,104 146,98 182,82 222,64 248,54"/>
+    <!-- Limit line -->
+    <line x1="16" y1="68" x2="248" y2="68" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="4,3"/>
+    <text x="20" y="63" font-family="Segoe UI, Roboto, sans-serif" font-size="8.5" fill="#93c5fd">Client Limit</text>
+    <!-- Shield intercept point -->
+    <circle cx="71" cy="68" r="4.5" fill="#ef4444" stroke="#ffffff" stroke-width="1.4"/>
+    <!-- Tranches T1, T2, T3 -->
+    <circle cx="130" cy="101" r="4" fill="#10b981" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="164" cy="90" r="4" fill="#10b981" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="198" cy="75" r="4" fill="#10b981" stroke="#ffffff" stroke-width="1.2"/>
+    <text x="122" y="118" font-family="Segoe UI, Roboto, sans-serif" font-size="8.5" font-weight="700" fill="#6ee7b7">T1 30%</text>
+    <text x="158" y="118" font-family="Segoe UI, Roboto, sans-serif" font-size="8.5" font-weight="700" fill="#6ee7b7">T2 35%</text>
+    <text x="196" y="118" font-family="Segoe UI, Roboto, sans-serif" font-size="8.5" font-weight="700" fill="#6ee7b7">T3 35%</text>
+  </g>
+</svg>
