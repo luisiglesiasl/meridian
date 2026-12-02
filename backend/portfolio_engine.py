@@ -334,53 +334,53 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
         excess = round(after_sym_weight - profile.max_single_position_pct, 1)
         fit_score -= min(28, int(excess * 2.5 + 8))
         warnings.append(
-            f"Sobreconcentración en {target_sym}: pasaría a pesar un {after_sym_weight:.1f}% de tu cartera (límite {profile.max_single_position_pct:.0f}%)."
+            f"Single-stock concentration in {target_sym}: weight rises to {after_sym_weight:.1f}% (limit {profile.max_single_position_pct:.0f}%)."
         )
     elif req.side == "BUY":
         positives.append(
-            f"Peso controlado en {target_sym} ({after_sym_weight:.1f}%), dentro de tu límite máximo del {profile.max_single_position_pct:.0f}%."
+            f"Controlled position size in {target_sym} ({after_sym_weight:.1f}%), within your {profile.max_single_position_pct:.0f}% cap."
         )
 
     if over_sector:
         excess_s = round(after_sec_weight - profile.max_sector_weight_pct, 1)
         fit_score -= min(20, int(excess_s * 1.5 + 6))
         warnings.append(
-            f"Exposición elevada al sector {target_sector}: sube de {before_sec_weight:.1f}% a {after_sec_weight:.1f}% (límite {profile.max_sector_weight_pct:.0f}%)."
+            f"Elevated {target_sector} sector exposure: increases from {before_sec_weight:.1f}% to {after_sec_weight:.1f}% (cap {profile.max_sector_weight_pct:.0f}%)."
         )
 
     if over_beta:
         fit_score -= 16
         warnings.append(
-            f"Riesgo de mercado alto para perfil {profile.risk_tolerance}: la Beta sube a {after_metrics['beta']:.2f} (máx. recomendado {risk_caps['max_beta']:.2f})."
+            f"High market sensitivity for {profile.risk_tolerance.title()} profile: Beta rises to {after_metrics['beta']:.2f} (max {risk_caps['max_beta']:.2f})."
         )
     if over_vol:
         fit_score -= 14
         warnings.append(
-            f"Volatilidad proyectada ({after_metrics['volatility_pct']:.1f}%) por encima del rango ideal (< {risk_caps['max_vol']:.1f}%)."
+            f"Projected volatility ({after_metrics['volatility_pct']:.1f}%) exceeds your mandate cap (< {risk_caps['max_vol']:.1f}%)."
         )
 
     if req.side == "BUY" and profile.time_horizon == "SHORT" and target_meta["vol"] > 28.0:
         fit_score -= 15
         warnings.append(
-            f"Desajuste temporal: {target_sym} tiene alta volatilidad ({target_meta['vol']:.0f}% anual) para horizonte corto plazo."
+            f"Horizon mismatch: {target_sym} carries elevated annualized volatility ({target_meta['vol']:.0f}%) for a short-term horizon."
         )
     elif req.side == "BUY" and profile.time_horizon == "LONG" and target_meta["exp_ret"] >= profile.target_annual_return_pct:
         positives.append(
-            f"Buen encaje con horizonte largo plazo: impulsa la rentabilidad hacia tu meta del {profile.target_annual_return_pct:.1f}%."
+            f"Strong long-term horizon fit: moves expected return toward your {profile.target_annual_return_pct:.1f}% annual target."
         )
 
     if req.side == "BUY" and profile.preferred_sectors and target_sector not in profile.preferred_sectors:
         fit_score -= 8
         warnings.append(
-            f"El sector {target_sector} no figura entre tus sectores preferidos ({', '.join(profile.preferred_sectors[:3])})."
+            f"{target_sector} is outside your preferred sectors ({', '.join(profile.preferred_sectors[:3])})."
         )
     elif req.side == "BUY" and target_sector in profile.preferred_sectors:
-        positives.append(f"Alineada con tu sector preferido ({target_sector}).")
+        positives.append(f"Aligned with your preferred sector ({target_sector}).")
 
     if after_cash < 0:
         fit_score -= 18
         warnings.append(
-            f"Liquidez insuficiente: esta orden requiere ${abs(after_cash):,.2f} en margen (cash actual ${pf.cash_usd:,.2f})."
+            f"Insufficient cash: this order requires ${abs(after_cash):,.2f} on margin (available cash ${pf.cash_usd:,.2f})."
         )
 
     delta_ret = round(after_metrics["expected_return_pct"] - before_metrics["expected_return_pct"], 2)
@@ -389,21 +389,21 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     delta_sharpe = round(after_metrics["sharpe_ratio"] - before_metrics["sharpe_ratio"], 2)
 
     if delta_sharpe > 0:
-        positives.append(f"Mejora la eficiencia riesgo/retorno de la cartera (Ratio de Sharpe +{delta_sharpe:.2f}).")
+        positives.append(f"Improves risk-adjusted efficiency (Sharpe Ratio +{delta_sharpe:.2f}).")
     if after_metrics["expected_return_pct"] >= profile.target_annual_return_pct:
         positives.append(
-            f"Rentabilidad proyectada ({after_metrics['expected_return_pct']:.2f}%) cumple tu meta anual ({profile.target_annual_return_pct:.1f}%)."
+            f"Projected return ({after_metrics['expected_return_pct']:.2f}%) meets your annual target ({profile.target_annual_return_pct:.1f}%)."
         )
 
     fit_score = max(15, min(99, fit_score))
     if fit_score >= 78:
-        fit_label = "Encaje Óptimo"
+        fit_label = "Optimal Profile Fit"
         fit_tone = "green"
     elif fit_score >= 55:
-        fit_label = "Encaje Moderado (Revisar alertas)"
+        fit_label = "Moderate Fit (Review Alerts)"
         fit_tone = "amber"
     else:
-        fit_label = "Desalineado con tu Perfil"
+        fit_label = "Misaligned with Mandate"
         fit_tone = "red"
 
     # Smart Position Sizing (respeta peso máximo individual, peso sectorial, cash Y techo de volatilidad de cartera)
@@ -449,25 +449,23 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
 
     if req.side == "BUY" and suggested_qty > 0 and suggested_qty < req.quantity:
         cap_reason = (
-            f"respeta tu techo de volatilidad ({risk_caps['max_vol']:.1f}%) y límites de concentración"
+            f"respects your volatility cap ({risk_caps['max_vol']:.1f}%) and concentration limits"
             if vol_capped
-            else f"mantiene {target_sym} y {target_sector} dentro de tus límites sin usar margen"
+            else f"keeps {target_sym} and {target_sector} within mandate caps without margin"
         )
         sizing_advice = (
-            f"Smart Sizing: ajustar a {suggested_qty} acc. (${suggested_qty * req.limit_price:,.0f}) {cap_reason}."
+            f"Smart Sizing: adjust to {suggested_qty} sh (${suggested_qty * req.limit_price:,.0f}) — {cap_reason}."
         )
     elif req.side == "BUY" and suggested_qty == 0 and (over_single or after_cash < 0):
         sizing_advice = (
-            f"Smart Sizing: ya estás en tu límite de liquidez o exposición en {target_sector}; considera reducir otra posición."
+            f"Smart Sizing: you are at your cash or {target_sector} exposure cap; consider trimming another position."
         )
     else:
         suggested_qty = max(1, suggested_qty) if (req.side == "BUY" and suggested_qty > 0) else int(req.quantity)
-        sizing_advice = f"Tamaño adecuado: {int(req.quantity)} acciones encajan dentro de tu presupuesto y límites."
+        sizing_advice = f"Right-sized: {int(req.quantity)} shares fit comfortably inside your budget and risk limits."
 
     # ============================================================
-    # 5B. ASESOR PRESCRIPTIVO DE ORDEN SEGÚN OBJETIVOS DE CARTERA
-    # Recomienda tipo de orden, modo ShieldOrder, precio límite, TIF, tamaño y
-    # condiciones exactas para las 5 métricas en función de la cartera del usuario.
+    # 5B. PRESCRIPTIVE PORTFOLIO-DRIVEN ORDER ADVISOR
     # ============================================================
     mkt_ref = float(req.current_market_price) if (req.current_market_price and req.current_market_price > 0) else req.limit_price
     asset_vol = float(target_meta["vol"])
@@ -482,19 +480,19 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     )
 
     mode_labels = {
-        "ADAPTIVE_AUTO": "Auto Adaptativo (3 Zonas)",
-        "INVALIDATE": "Invalidar Orden",
-        "SMART_TRANCHES": "Tramos Adaptativos (30/35/35)",
-        "TRAILING_FLOOR": "Suelo Dinámico Flex",
-        "REQUIRE_CONFIRMATION": "Confirmación Móvil",
+        "ADAPTIVE_AUTO": "Adaptive Auto (3-Zone)",
+        "INVALIDATE": "Invalidate Order",
+        "SMART_TRANCHES": "Metric Tranches (30/35/35)",
+        "TRAILING_FLOOR": "Trailing Floor Flex",
+        "REQUIRE_CONFIRMATION": "Mobile Confirmation",
     }
 
-    # Determinar Arquetipo Estratégico y Modo de Orden Óptimo
+    # Determine Strategic Archetype & Optimal Mode
     if req.earnings_window_active or sector_mismatch or style_mismatch or after_cash < 0:
         adv_mode = "REQUIRE_CONFIRMATION"
         adv_order_type = "SMART_LIMIT"
-        archetype_title = "Ejecución Supervisada · Confirmación Móvil"
-        archetype_tag = "CONTROL DE MANDATO"
+        archetype_title = "Supervised Execution · Mobile Confirmation"
+        archetype_tag = "MANDATE GUARD"
         strictness_mult = 0.84
         discount_pct = 2.2
         adv_tif = "GTC" if profile.time_horizon != "SHORT" else "Day"
@@ -506,8 +504,8 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     ):
         adv_mode = "INVALIDATE"
         adv_order_type = "SMART_LIMIT"
-        archetype_title = "Escudo Defensivo Estricto · Invalidar Caída"
-        archetype_tag = "PRESERVACIÓN DE CAPITAL"
+        archetype_title = "Strict Defensive Shield · Invalidate Crash"
+        archetype_tag = "CAPITAL PRESERVATION"
         strictness_mult = 0.74
         discount_pct = min(4.2, max(1.8, asset_vol * 0.085))
         adv_tif = "GTC" if profile.time_horizon == "LONG" else "Day"
@@ -519,39 +517,36 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     ):
         adv_mode = "TRAILING_FLOOR"
         adv_order_type = "SMART_LIMIT"
-        archetype_title = "Caza de Suelo Asimétrica · Suelo Dinámico Flex"
-        archetype_tag = "MAXIMIZACIÓN DE ALFA"
+        archetype_title = "Asymmetric Floor Capture · Trailing Floor Flex"
+        archetype_tag = "ALPHA CAPTURE"
         strictness_mult = 1.12
         discount_pct = min(4.8, max(2.2, asset_vol * 0.095))
         adv_tif = "GTC"
     elif asset_vol < 20.0 and vol_headroom >= 3.5 and not over_single and not over_sector:
         adv_mode = "ADAPTIVE_AUTO"
         adv_order_type = "SMART_LIMIT"
-        archetype_title = "Entrada Eficiente 3-Zonas · Alta Probabilidad"
-        archetype_tag = "ACTIVO DEFENSIVO"
+        archetype_title = "Efficient 3-Zone Entry · High Fill Probability"
+        archetype_tag = "DEFENSIVE ASSET"
         strictness_mult = 1.18
         discount_pct = 1.1
         adv_tif = "GTC" if profile.time_horizon != "SHORT" else "Day"
     else:
         adv_mode = "ADAPTIVE_AUTO"
         adv_order_type = "SMART_LIMIT"
-        archetype_title = "Motor Adaptativo 3 Zonas · Tail-Precision"
-        archetype_tag = "EQUILIBRIO RIESGO / RETORNO"
+        archetype_title = "3-Zone Adaptive Engine · Tail-Precision"
+        archetype_tag = "RISK / RETURN BALANCE"
         strictness_mult = 0.92 if (vol_headroom < 2.5 or over_single or over_sector) else 1.0
         discount_pct = min(3.4, max(1.5, asset_vol * 0.068))
         adv_tif = "GTC" if (profile.time_horizon in ("MEDIUM", "LONG") and discount_pct >= 1.8) else "Day"
 
-    # Precio límite prescrito según lado de la orden y margen de seguridad del inversor
     if req.side == "BUY":
         rec_limit_price = round(mkt_ref * (1.0 - discount_pct / 100.0), 2)
     else:
         rec_limit_price = round(mkt_ref * (1.0 + discount_pct / 100.0), 2)
 
-    # Recalcular tamaño óptimo al precio límite prescrito
     safe_qty_at_rec = int(safe_budget // rec_limit_price) if (req.side == "BUY" and safe_budget >= rec_limit_price) else int(req.quantity)
     rec_qty = max(1, min(suggested_qty, safe_qty_at_rec)) if (req.side == "BUY" and suggested_qty > 0 and safe_qty_at_rec > 0) else max(1, int(req.quantity))
 
-    # Síntesis matemática de las 5 métricas recomendadas (calibradas al activo σ + objetivos de cartera)
     vol_factor = max(0.55, min(2.1, asset_vol / 28.0))
     dd_factor = max(0.75, min(1.25, profile.max_drawdown_tolerance_pct / 15.0))
     comb_mult = max(0.62, min(1.38, strictness_mult * (0.65 + 0.35 * dd_factor)))
@@ -566,33 +561,33 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     adv_reasons: List[str] = []
     if vol_headroom <= 1.5:
         adv_reasons.append(
-            f"Margen de volatilidad ajustado (actual {before_metrics['volatility_pct']:.1f}% vs techo {risk_caps['max_vol']:.1f}%): endurecemos Velocidad a {adv_max_drop}% y ATR a {adv_max_atr}x para frenar picos de riesgo."
+            f"Tight volatility headroom (current {before_metrics['volatility_pct']:.1f}% vs {risk_caps['max_vol']:.1f}% cap): tightening Velocity to {adv_max_drop}% and ATR to {adv_max_atr}x to curb risk spikes."
         )
     else:
         adv_reasons.append(
-            f"Tu cartera tiene +{vol_headroom:.1f}% de margen hasta tu techo de volatilidad ({risk_caps['max_vol']:.1f}%), permitiendo {mode_labels[adv_mode]} con filtros calibrados al {asset_vol:.0f}% de volatilidad de {target_sym}."
+            f"Your portfolio holds +{vol_headroom:.1f}% volatility headroom below your {risk_caps['max_vol']:.1f}% cap, supporting {mode_labels[adv_mode]} calibrated to {target_sym}'s {asset_vol:.0f}% annualized volatility."
         )
 
     if req.side == "BUY" and rec_qty < req.quantity:
         adv_reasons.append(
-            f"Restricción de peso y volatilidad: reducimos la posición de {int(req.quantity)} a {rec_qty} acc. (${rec_qty * rec_limit_price:,.0f}) para respetar tu límite del {profile.max_single_position_pct:.0f}% en {target_sym} y {profile.max_sector_weight_pct:.0f}% en {target_sector}."
+            f"Weight & volatility guardrail: sizing down from {int(req.quantity)} to {rec_qty} sh (${rec_qty * rec_limit_price:,.0f}) to honor your {profile.max_single_position_pct:.0f}% {target_sym} cap and {profile.max_sector_weight_pct:.0f}% {target_sector} limit."
         )
     else:
         adv_reasons.append(
-            f"Tamaño de {rec_qty} acc. (${rec_qty * rec_limit_price:,.0f}) encaja en tu peso máximo ({profile.max_single_position_pct:.0f}%) y tolerancia a caídas ({profile.max_drawdown_tolerance_pct:.0f}%)."
+            f"Size of {rec_qty} sh (${rec_qty * rec_limit_price:,.0f}) fits within your single-name cap ({profile.max_single_position_pct:.0f}%) and drawdown tolerance ({profile.max_drawdown_tolerance_pct:.0f}%)."
         )
 
     if return_gap > 0.3 and asset_ret >= profile.target_annual_return_pct:
         adv_reasons.append(
-            f"Buscas {profile.target_annual_return_pct:.1f}% anual (cartera actual {before_metrics['expected_return_pct']:.1f}%): fijar límite en ${rec_limit_price:.2f} (-{discount_pct:.1f}% vs mercado, {adv_tif}) aporta margen de seguridad y mejora la rentabilidad esperada."
+            f"Targeting {profile.target_annual_return_pct:.1f}%/yr (current {before_metrics['expected_return_pct']:.1f}%): setting limit at ${rec_limit_price:.2f} (-{discount_pct:.1f}% vs spot, {adv_tif}) adds margin of safety and lifts expected return."
         )
     elif req.earnings_window_active or sector_mismatch or style_mismatch:
         adv_reasons.append(
-            f"Detectado desajuste de mandato o evento activo en {target_sym}: activamos Confirmación Móvil antes de ejecutar en condiciones anómalas."
+            f"Mandate mismatch or active catalyst detected on {target_sym}: enabling Mobile Confirmation before executing into anomalous flow."
         )
     else:
         adv_reasons.append(
-            f"Horizonte {profile.time_horizon} y perfil {profile.risk_tolerance}: entrada en ${rec_limit_price:.2f} ({adv_tif}) optimiza el equilibrio entre probabilidad de ejecución y protección."
+            f"{profile.time_horizon.title()} horizon & {profile.risk_tolerance.title()} profile: entry at ${rec_limit_price:.2f} ({adv_tif}) balances fill probability with downside protection."
         )
 
     order_advisor = {
@@ -637,7 +632,7 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
         "recommended_mode_label": mode_labels[adv_mode],
         "tightening_factor": tightening_factor,
         "summary": (
-            f"Asesor de Cartera: {rec_qty} acc. @ ${rec_limit_price:.2f} ({adv_tif}) · {mode_labels[adv_mode]} "
+            f"Portfolio Advisor: {rec_qty} sh @ ${rec_limit_price:.2f} ({adv_tif}) · {mode_labels[adv_mode]} "
             f"(Vel {adv_max_drop}%, ATR {adv_max_atr}x, RSI {adv_min_rsi})."
         ),
     }
@@ -676,7 +671,7 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
     adj_after_vol = round(max(2.0, after_metrics["volatility_pct"] - tail_vol_relief), 2)
     adj_after_beta = round(max(0.10, after_metrics["beta"] - tail_beta_relief), 2)
 
-    horizons = ["Hoy", "3M", "6M", "9M", "12M"]
+    horizons = ["Today", "3M", "6M", "9M", "12M"]
     t_steps = [0.0, 0.25, 0.5, 0.75, 1.0]
     band_relax = 1.28 - 0.56 * shield_idx  # Protección más estricta estrecha las bandas de incertidumbre
 
@@ -735,10 +730,10 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
             "beta": adj_after_beta,
         },
         "weight": {
-            "title": f"Peso de {target_sym} en Cartera",
+            "title": f"{target_sym} Portfolio Weight",
             "unit": "%",
             "threshold": round(profile.max_single_position_pct, 1),
-            "threshold_label": f"Límite {profile.max_single_position_pct:.0f}%",
+            "threshold_label": f"Cap {profile.max_single_position_pct:.0f}%",
             "threshold_dir": "max",
             "baseline": w_base,
             "projected": w_proj,
@@ -746,10 +741,10 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
             "band_high": w_hi,
         },
         "expected_return": {
-            "title": "Rentabilidad Esperada (12M)",
+            "title": "Expected Return (12M)",
             "unit": "%",
             "threshold": round(profile.target_annual_return_pct, 1),
-            "threshold_label": f"Meta {profile.target_annual_return_pct:.1f}%",
+            "threshold_label": f"Goal {profile.target_annual_return_pct:.1f}%",
             "threshold_dir": "min",
             "baseline": r_base,
             "projected": r_proj,
@@ -757,10 +752,10 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
             "band_high": r_hi,
         },
         "beta": {
-            "title": "Beta frente al Mercado",
+            "title": "Market Beta (vs. S&P 500)",
             "unit": "",
             "threshold": round(risk_caps["max_beta"], 2),
-            "threshold_label": f"Máx. {risk_caps['max_beta']:.2f}",
+            "threshold_label": f"Max {risk_caps['max_beta']:.2f}",
             "threshold_dir": "max",
             "baseline": b_base,
             "projected": b_proj,
@@ -768,10 +763,10 @@ def evaluate_pre_trade_impact(req: PreTradeImpactRequest) -> Dict[str, Any]:
             "band_high": b_hi,
         },
         "volatility": {
-            "title": "Volatilidad Esperada (Anual)",
+            "title": "Expected Volatility (Annual)",
             "unit": "%",
             "threshold": round(risk_caps["max_vol"], 1),
-            "threshold_label": f"Máx. {risk_caps['max_vol']:.1f}%",
+            "threshold_label": f"Max {risk_caps['max_vol']:.1f}%",
             "threshold_dir": "max",
             "baseline": v_base,
             "projected": v_proj,

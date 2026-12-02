@@ -87,8 +87,12 @@ function applyUiMode(mode) {
 }
 
 function focusTicketRules() {
+  const pop = document.getElementById("shieldPopoverPanel");
   const details = document.getElementById("ticketMetricsDetails");
   const box = document.getElementById("shieldPluginBox");
+  if (pop) pop.classList.remove("hidden");
+  const trig = document.getElementById("btnToggleShieldPopover");
+  if (trig) trig.classList.add("open");
   if (details) details.open = true;
   if (box) {
     box.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -96,6 +100,32 @@ function focusTicketRules() {
     void box.offsetWidth;
     box.classList.add("focus-pulse");
   }
+}
+
+function closeQuantPopup() {
+  const m = document.getElementById("pfQuantPopupModal");
+  if (m) m.classList.add("hidden");
+}
+
+function closeProfileModal() {
+  const m = document.getElementById("pfProfileModal");
+  if (m) m.classList.add("hidden");
+}
+
+function closeShieldPopover() {
+  const pop = document.getElementById("shieldPopoverPanel");
+  const trig = document.getElementById("btnToggleShieldPopover");
+  if (pop) pop.classList.add("hidden");
+  if (trig) trig.classList.remove("open");
+}
+
+function toggleShieldPopover() {
+  const pop = document.getElementById("shieldPopoverPanel");
+  const trig = document.getElementById("btnToggleShieldPopover");
+  if (!pop) return;
+  const opening = pop.classList.contains("hidden");
+  pop.classList.toggle("hidden", !opening);
+  if (trig) trig.classList.toggle("open", opening);
 }
 
 // ============================================================
@@ -149,7 +179,7 @@ function evalLiveMetricProb(key, val) {
   }
   prob = Math.max(2.0, Math.min(98.0, Math.round(prob * 10) / 10));
   const zone = prob >= 52.0 ? "green" : prob >= 20.0 ? "amber" : "red";
-  const label = prob >= 52.0 ? "Probable" : prob >= 20.0 ? "Moderado" : "Poco probable";
+  const label = prob >= 52.0 ? "Likely" : prob >= 20.0 ? "Moderate" : "Low prob.";
   return { prob, zone, label, meta };
 }
 
@@ -168,7 +198,7 @@ function applyGradientToInput(inputEl, key, val) {
 
   const inlineChip = document.querySelector(`.m-prob-chip[data-mkey="${key}"]`);
   if (inlineChip) {
-    inlineChip.textContent = `Prob. suceso: ${Math.round(info.prob)}% · ${info.label}`;
+    inlineChip.textContent = `Trigger prob: ${Math.round(info.prob)}% · ${info.label}`;
     inlineChip.className = `m-prob-chip zone-${info.zone}`;
   }
   const inlineRange = document.querySelector(`.m-inline-range[data-mkey="${key}"]`);
@@ -198,24 +228,24 @@ function initIBChart() {
   state.chart = LightweightCharts.createChart(el, {
     layout: {
       background: { type: "solid", color: "#ffffff" },
-      textColor: "#475569",
-      fontFamily: "Roboto, Helvetica Neue, Arial, sans-serif",
+      textColor: "#726f67",
+      fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
     },
     grid: {
-      vertLines: { color: "#f1f5f9" },
-      horzLines: { color: "#f1f5f9" },
+      vertLines: { color: "#f3f1eb" },
+      horzLines: { color: "#f3f1eb" },
     },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    rightPriceScale: { borderColor: "#e2e8f0" },
-    timeScale: { borderColor: "#e2e8f0", timeVisible: true, secondsVisible: false },
+    rightPriceScale: { borderColor: "#e7e4dc" },
+    timeScale: { borderColor: "#e7e4dc", timeVisible: true, secondsVisible: false },
   });
 
   state.candleSeries = state.chart.addCandlestickSeries({
-    upColor: "#00894c",
-    downColor: "#d92d20",
+    upColor: "#15803d",
+    downColor: "#c2410c",
     borderVisible: false,
-    wickUpColor: "#00894c",
-    wickDownColor: "#d92d20",
+    wickUpColor: "#15803d",
+    wickDownColor: "#c2410c",
   });
 
   state.volumeSeries = state.chart.addHistogramSeries({
@@ -427,7 +457,73 @@ function bindEvents() {
     });
   }
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closePreTradePopup();
+    if (e.key === "Escape") {
+      closePreTradePopup();
+      closeShieldPopover();
+      closeQuantPopup();
+      closeProfileModal();
+    }
+  });
+
+  // On-demand Portfolio Pop-ups (Quantitative Impact & Investor Mandate/Advisor)
+  const openQuant = () => {
+    const m = document.getElementById("pfQuantPopupModal");
+    if (m) m.classList.remove("hidden");
+  };
+  const openProf = () => {
+    const m = document.getElementById("pfProfileModal");
+    if (m) m.classList.remove("hidden");
+  };
+  ["btnOpenQuantPopup", "btnOpenQuantPopup2"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", openQuant);
+  });
+  ["btnCloseQuantPopup", "btnCloseQuantPopupDone"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", closeQuantPopup);
+  });
+  const qOverlay = document.getElementById("pfQuantPopupModal");
+  if (qOverlay) qOverlay.addEventListener("click", (e) => { if (e.target === qOverlay) closeQuantPopup(); });
+
+  ["btnOpenProfileModal", "btnOpenProfileModal2"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", openProf);
+  });
+  const btnClsProf = document.getElementById("btnCloseProfileModal");
+  if (btnClsProf) btnClsProf.addEventListener("click", closeProfileModal);
+  const pOverlay = document.getElementById("pfProfileModal");
+  if (pOverlay) pOverlay.addEventListener("click", (e) => { if (e.target === pOverlay) closeProfileModal(); });
+
+  const btnTogAdd = document.getElementById("btnToggleAddHolding");
+  if (btnTogAdd) {
+    btnTogAdd.addEventListener("click", () => {
+      const comp = document.getElementById("addHoldingComposer");
+      if (comp) comp.classList.toggle("hidden");
+    });
+  }
+
+  // Floating anchored ShieldOrder Calibration Popover
+  const btnTogPop = document.getElementById("btnToggleShieldPopover");
+  if (btnTogPop) btnTogPop.addEventListener("click", (e) => { e.stopPropagation(); toggleShieldPopover(); });
+  const btnClsPop = document.getElementById("btnCloseShieldPopover");
+  if (btnClsPop) btnClsPop.addEventListener("click", closeShieldPopover);
+  const btnDonePop = document.getElementById("btnDoneShieldPopover");
+  if (btnDonePop) btnDonePop.addEventListener("click", closeShieldPopover);
+  document.addEventListener("click", (e) => {
+    const pop = document.getElementById("shieldPopoverPanel");
+    if (pop && !pop.classList.contains("hidden") && !e.target.closest("#shieldPluginBox")) {
+      closeShieldPopover();
+    }
+  });
+
+  // Horizon selector (6M / 12M / 24M) for Portfolio Wealth Projection Lollipop Chart
+  document.querySelectorAll("#pfHorizonToggle .pf-seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#pfHorizonToggle .pf-seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.portfolioChartMonths = parseInt(btn.dataset.h || "12", 10);
+      if (state.lastImpact) renderVeloraLollipopChart(state.lastImpact, state.portfolioChartMonths);
+    });
   });
 
   // Controles rápidos dentro del Pop-up sincronizados en vivo 1:1 con el Order Ticket
@@ -617,8 +713,8 @@ function bindEvents() {
     const actLbl = document.getElementById("shieldActionLabel");
     if (actLbl) {
       actLbl.textContent = isBuy
-        ? "Si el precio llega en desplome anómalo:"
-        : "Si el precio llega en disparo alcista anómalo:";
+        ? "On anomalous sell-off touch:"
+        : "On anomalous upside spike touch:";
     }
     loadMarketAndSimulate(false);
   };
@@ -686,6 +782,11 @@ function bindEvents() {
     document.getElementById("chkShieldEnabled").checked = enabled;
     document.getElementById("selectOrderType").value = enabled ? "SMART_LIMIT" : "LIMIT";
     document.getElementById("shieldControlsBody").classList.toggle("hidden", !enabled);
+    const trig = document.getElementById("btnToggleShieldPopover");
+    if (trig) trig.disabled = !enabled;
+    if (!enabled) closeShieldPopover();
+    const lbl = document.getElementById("shieldCompactModeLbl");
+    if (lbl) lbl.textContent = enabled ? getModeDisplayLabel(state.protectionMode) : "Protection disabled (Standard Limit)";
     updateLiveDynamicPortfolioCharts();
   };
   document.getElementById("chkShieldEnabled").addEventListener("change", (e) => {
@@ -777,10 +878,25 @@ function bindEvents() {
   });
 }
 
+function getModeDisplayLabel(mode) {
+  const map = {
+    ADAPTIVE_AUTO: "Adaptive Auto (3-Zone)",
+    SMART_TRANCHES: "Metric Tranches 30/35/35",
+    TRAILING_FLOOR: "Trailing Floor Flex",
+    INVALIDATE: "Invalidate Order",
+    REQUIRE_CONFIRMATION: "Mobile Confirmation",
+  };
+  return map[mode] || mode;
+}
+
 function syncModeButtons() {
   document.querySelectorAll("#modeSeg .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.mode === state.protectionMode);
   });
+  const lbl = document.getElementById("shieldCompactModeLbl");
+  if (lbl && state.protectionEnabled) {
+    lbl.textContent = getModeDisplayLabel(state.protectionMode);
+  }
 }
 
 function syncSlidersFromRules(r) {
@@ -824,8 +940,8 @@ function syncPresetButtons() {
     const labels = {
       AUTO_SIGMA: "Auto (σ)",
       CONSERVATIVE: "Conserv.",
-      MODERATE: "Moderado",
-      AGGRESSIVE: "Agresivo",
+      MODERATE: "Moderate",
+      AGGRESSIVE: "Aggressive",
       CUSTOM: "Manual",
     };
     badge.textContent = labels[state.preset] || state.preset;
@@ -866,7 +982,7 @@ function getRulesPayload() {
 async function loadMarketAndSimulate(useSuggestedPrice = false) {
   const overlay = document.getElementById("chartLoadingOverlay");
   if (overlay) {
-    overlay.textContent = `Cargando velas reales de ${state.symbol} (${state.caseId ? "1D Histórico" : state.timeframe})...`;
+    overlay.textContent = `Loading live bars for ${state.symbol} (${state.caseId ? "1D Historical" : state.timeframe})...`;
     overlay.classList.remove("hidden");
   }
   const limitVal = useSuggestedPrice ? 0 : parseFloat(document.getElementById("inputLimitPrice").value || "0");
@@ -895,7 +1011,7 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
 
     if (!resp.ok) {
       const err = await resp.json();
-      alert(err.detail || `Error cargando ${state.symbol}`);
+      alert(err.detail || `Error loading ${state.symbol}`);
       return;
     }
 
@@ -953,7 +1069,7 @@ function renderQuoteHeader(q, liveTox, caseInfo, assetStats, earningsLabel) {
 
   const pill = document.getElementById("qModePill");
   if (caseInfo) {
-    pill.textContent = `HISTÓRICO · ${caseInfo.date_label.toUpperCase()}`;
+    pill.textContent = `HISTORICAL · ${caseInfo.date_label.toUpperCase()}`;
     pill.className = "q-live-pill hist";
     document.getElementById("caseBanner").classList.remove("hidden");
     document.getElementById("caseBannerTitle").textContent = caseInfo.title;
@@ -1002,14 +1118,14 @@ function renderAll(data) {
   const srcEl = document.getElementById("chartSourceLabel");
   if (srcEl) srcEl.textContent = data.data_source;
 
-  // Auto-sigma hint en el Order Ticket
+  // Auto-sigma hint in Order Ticket
   const cal = data.simulation && data.simulation.calibration_info;
   const sigmaHint = document.getElementById("autoSigmaHint");
   if (sigmaHint && cal) {
     if (state.preset === "AUTO_SIGMA") {
-      sigmaHint.innerHTML = `Auto-calibrado a volatilidad <strong>${cal.vol_tier}</strong> (${cal.annual_vol_pct}% anual)${state.portfolioTightening < 0.98 ? ` · <strong>Refuerzo Cartera activo</strong>` : ""}.`;
+      sigmaHint.innerHTML = `Auto-calibrated to <strong>${cal.vol_tier}</strong> volatility (${cal.annual_vol_pct}%/yr)${state.portfolioTightening < 0.98 ? ` · <strong>Portfolio Guard active</strong>` : ""}.`;
     } else {
-      sigmaHint.innerHTML = `Perfil <strong>${state.preset}</strong> activo sobre ${data.symbol} (Vol. real ${cal.annual_vol_pct}% anual).`;
+      sigmaHint.innerHTML = `Profile <strong>${state.preset}</strong> active on ${data.symbol} (Realized vol ${cal.annual_vol_pct}%/yr).`;
     }
   }
 
@@ -1041,8 +1157,8 @@ function renderAll(data) {
   if (state.limitLine) state.candleSeries.removePriceLine(state.limitLine);
   state.limitLine = state.candleSeries.createPriceLine({
     price: data.effective_limit_price,
-    color: "#1d59c9",
-    lineWidth: 2,
+    color: "#111110",
+    lineWidth: 1.5,
     lineStyle: LightweightCharts.LineStyle.Dashed,
     axisLabelVisible: true,
     title: `Limit $${data.effective_limit_price}`,
@@ -1056,7 +1172,7 @@ function renderAll(data) {
   const untouched = document.getElementById("untouchedNotice");
 
   if (!sim.touched) {
-    untouched.textContent = `${sim.message} Haz clic en cualquier nivel del gráfico para fijar tu Limit Price dentro del rango.`;
+    untouched.textContent = `${sim.message} Click any level on the chart to set your Limit Price within range.`;
     untouched.classList.remove("hidden");
     state.candleSeries.setMarkers([]);
     state.chart.timeScale().fitContent();
@@ -1064,14 +1180,14 @@ function renderAll(data) {
   }
   untouched.classList.add("hidden");
 
-  // 2. Marcadores
+  // 2. Chart Markers
   const markers = [
     {
       time: sim.standard_order.fill_timestamp,
       position: "aboveBar",
-      color: "#c92a2a",
+      color: "#b91c1c",
       shape: "arrowDown",
-      text: `Limit Normal $${sim.standard_order.fill_price}`,
+      text: `Blind Limit $${sim.standard_order.fill_price}`,
     },
   ];
   (sim.chart_events || []).forEach((ev) => {
@@ -1079,7 +1195,7 @@ function renderAll(data) {
     markers.push({
       time: ev.timestamp,
       position: "belowBar",
-      color: goodFill ? "#087f5b" : "#1d59c9",
+      color: goodFill ? "#0f766e" : "#111110",
       shape: goodFill ? "arrowUp" : "circle",
       text: ev.label,
     });
@@ -1088,14 +1204,14 @@ function renderAll(data) {
   state.candleSeries.setMarkers(markers);
   state.chart.timeScale().fitContent();
 
-  // 3. Telemetría de Microestructura (Modo Pro) y OMS JSON
+  // 3. Microstructure Telemetry (Pro Mode) & OMS JSON
   const m = sim.metrics_at_touch;
   const setTxt = (id, txt) => {
     const el = document.getElementById(id);
     if (el) el.textContent = txt;
   };
   setTxt("mcVwap", `${m.vwap_distance_pct >= 0 ? "+" : ""}${m.vwap_distance_pct}%`);
-  setTxt("mcAbsorb", `${Math.round((m.absorption_ratio || 0) * 100)}% mecha`);
+  setTxt("mcAbsorb", `${Math.round((m.absorption_ratio || 0) * 100)}% wick`);
   setTxt("mcVpin", `${Math.round((m.vpin_lite || 0) * 100)}%`);
   setTxt("mcGap", `${m.opening_gap_pct}%`);
   setTxt("mcSpread", `${m.spread_bps} bps`);
@@ -1134,7 +1250,7 @@ function renderFillProbability(fp) {
   if (opt && opt.suggested_price) {
     state.lastOptimalPrice = opt.suggested_price;
     document.getElementById("fpOptimalMsg").textContent = opt.summary;
-    document.getElementById("btnApplyOptimalPrice").textContent = `Usar $${Number(opt.suggested_price).toFixed(2)}`;
+    document.getElementById("btnApplyOptimalPrice").textContent = `Use $${Number(opt.suggested_price).toFixed(2)}`;
     optBox.classList.remove("hidden");
   } else {
     state.lastOptimalPrice = null;
@@ -1144,7 +1260,7 @@ function renderFillProbability(fp) {
   document.getElementById("fpBottleneck").textContent = fp.bottleneck || "";
   if (fp.simulation_meta) {
     const sm = fp.simulation_meta;
-    document.getElementById("fpMcMeta").textContent = `${sm.model} (${sm.paths} trayectorias) · ${sm.tail_regime} · Arrastre correlación: -${sm.correlation_drag_pct}%`;
+    document.getElementById("fpMcMeta").textContent = `${sm.model} (${sm.paths} paths) · ${sm.tail_regime} · Correlation drag: -${sm.correlation_drag_pct}%`;
   }
 }
 
@@ -1174,7 +1290,7 @@ async function placeLiveOrder() {
   renderOrdersTable(data.orders || []);
 
   const toast = document.getElementById("orderConfirmToast");
-  toast.textContent = `Orden ${data.order.order_id} enviada: ${data.order.side} ${data.order.quantity} ${data.order.symbol} @ $${data.order.limit_price} (${data.order.protection_mode}).`;
+  toast.textContent = `Order ${data.order.order_id} submitted: ${data.order.side} ${data.order.quantity} ${data.order.symbol} @ $${data.order.limit_price} (${data.order.protection_mode}).`;
   toast.classList.remove("hidden");
   setTimeout(() => toast.classList.add("hidden"), 5000);
 }
@@ -1189,14 +1305,14 @@ function renderOrdersTable(orders) {
   document.getElementById("ordersCountBadge").textContent = orders.length;
   const wrap = document.getElementById("ordersTableWrap");
   if (!orders.length) {
-    wrap.innerHTML = `<p class="empty-state">Aún no has enviado ninguna orden en vivo. Configura el Order Ticket a la derecha y pulsa <strong>Buy Order</strong>.</p>`;
+    wrap.innerHTML = `<p class="empty-state">No working orders yet. Configure the Order Ticket on the right and click <strong>Buy Order</strong>.</p>`;
     return;
   }
   wrap.innerHTML = `
     <table class="orders-table">
       <thead>
         <tr>
-          <th>ID</th><th>Activo</th><th>Tipo</th><th>Cant.</th><th>Limit Price</th><th>Modo ShieldOrder</th><th>Estado en Vivo</th><th></th>
+          <th>ID</th><th>Asset</th><th>Type</th><th>Qty</th><th>Limit Price</th><th>ShieldOrder Mode</th><th>Live Status</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -1209,9 +1325,9 @@ function renderOrdersTable(orders) {
             <td>${o.order_type}</td>
             <td>${o.quantity}</td>
             <td><strong>$${Number(o.limit_price).toFixed(2)}</strong></td>
-            <td>${o.protection_enabled ? `${o.protection_mode} (${o.preset})` : "Sin protección"}</td>
+            <td>${o.protection_enabled ? `${o.protection_mode} (${o.preset})` : "Unprotected"}</td>
             <td><span class="pill ${o.status === "BLOCKED_BY_SHIELD" ? "pill-red" : "pill-green"}">${o.status_note}</span></td>
-            <td><button class="ib-btn-outline-sm" onclick="cancelLiveOrder('${o.order_id}')">Cancelar</button></td>
+            <td><button class="ib-btn-outline-sm" onclick="cancelLiveOrder('${o.order_id}')">Cancel</button></td>
           </tr>`
           )
           .join("")}
@@ -1229,7 +1345,7 @@ async function runCopilot() {
   const prompt = document.getElementById("txtCopilot").value.trim();
   if (!prompt) return;
   const btn = document.getElementById("btnRunCopilot");
-  btn.textContent = "Analizando...";
+  btn.textContent = "Analyzing...";
   btn.disabled = true;
 
   try {
@@ -1256,7 +1372,7 @@ async function runCopilot() {
     updateEstTotal();
     await loadMarketAndSimulate(false);
   } finally {
-    btn.textContent = "Traducir a parámetros";
+    btn.textContent = "Translate to Parameters";
     btn.disabled = false;
   }
 }
@@ -1466,6 +1582,7 @@ function bindPortfolioEvents() {
   if (btnAdv) {
     btnAdv.addEventListener("click", () => {
       applyAdvisorRecipe(true);
+      closeProfileModal();
       activateSubtab("viewQuote");
     });
   }
@@ -1477,6 +1594,13 @@ function bindPortfolioEvents() {
     applyAdvisorRecipe(true);
     activateSubtab("viewQuote");
   });
+  const btnDarkApply = document.getElementById("btnDarkApplyRecipe");
+  if (btnDarkApply) {
+    btnDarkApply.addEventListener("click", () => {
+      applyAdvisorRecipe(true);
+      activateSubtab("viewQuote");
+    });
+  }
 }
 
 async function refreshPortfolioImpact() {
@@ -1631,120 +1755,195 @@ function buildLiveDynamicBandsFromState() {
   };
 }
 
-function renderSingleBandChartCard(chartKey, series, horizons, highlightKey) {
-  const W = 310;
-  const H = 112;
-  const padL = 34;
-  const padR = 14;
-  const padT = 14;
-  const padB = 20;
+// Smooth Catmull-Rom Cubic Bezier path helper for institutional-grade SVG curves
+function smoothSplinePath(pts) {
+  if (!pts.length) return "";
+  if (pts.length === 1) return `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+function smoothBandAreaPath(hiPts, loPts) {
+  if (!hiPts.length || !loPts.length) return "";
+  const topD = smoothSplinePath(hiPts);
+  const revLo = loPts.slice().reverse();
+  const botStart = ` L${revLo[0][0].toFixed(1)},${revLo[0][1].toFixed(1)}`;
+  let botRest = "";
+  for (let i = 0; i < revLo.length - 1; i++) {
+    const p0 = revLo[Math.max(0, i - 1)];
+    const p1 = revLo[i];
+    const p2 = revLo[i + 1];
+    const p3 = revLo[Math.min(revLo.length - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    botRest += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return `${topD}${botStart}${botRest} Z`;
+}
+
+function renderSingleBandChartCard(chartKey, series, horizons, highlightKey, uidPrefix = "pf") {
+  const W = 380;
+  const H = 136;
+  const padL = 40;
+  const padR = 16;
+  const padT = 18;
+  const padB = 22;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
+
+  // Build outer P5-P95 envelope around the P15-P85 core band for institutional depth
+  const outerHi = series.band_high.map((v, i) => v + (v - series.projected[i]) * 0.42);
+  const outerLo = series.band_low.map((v, i) => Math.max(0, v - (series.projected[i] - v) * 0.42));
 
   const allVals = [
     ...series.baseline,
     ...series.projected,
-    ...series.band_low,
-    ...series.band_high,
+    ...outerLo,
+    ...outerHi,
     series.threshold,
   ];
   const rawMin = Math.min(...allVals);
   const rawMax = Math.max(...allVals);
-  const span = Math.max(0.25, rawMax - rawMin);
-  const yMin = rawMin - span * 0.16;
-  const yMax = rawMax + span * 0.18;
+  const span = Math.max(0.3, rawMax - rawMin);
+  const yMin = rawMin - span * 0.14;
+  const yMax = rawMax + span * 0.16;
 
   const xAt = (i) => padL + (i / Math.max(1, horizons.length - 1)) * plotW;
   const yAt = (v) => padT + (1 - (v - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
 
+  const baseEnd = series.baseline[series.baseline.length - 1];
   const endVal = series.projected[series.projected.length - 1];
   const endLo = series.band_low[series.band_low.length - 1];
   const endHi = series.band_high[series.band_high.length - 1];
+  const deltaVal = endVal - baseEnd;
+
   const isMaxCap = series.threshold_dir === "max";
   const breached = isMaxCap ? endVal > series.threshold : endVal < series.threshold;
   const bandTouchesCap = isMaxCap ? endHi > series.threshold : endLo < series.threshold;
 
-  const strokeCol = breached ? "#c92a2a" : !isMaxCap && endVal >= series.threshold ? "#087f5b" : "#1d59c9";
-  const bandFill = breached
-    ? "rgba(201, 42, 42, 0.14)"
-    : !isMaxCap && endVal >= series.threshold
-      ? "rgba(8, 127, 91, 0.14)"
-      : "rgba(29, 89, 201, 0.14)";
+  const strokeCol = breached ? "#b91c1c" : "#0f766e";
+  const gradMain = breached ? "#b91c1c" : "#0f766e";
   const pillCls = breached ? "zone-red" : bandTouchesCap ? "zone-amber" : "zone-green";
+  const deltaCls = Math.abs(deltaVal) < 0.01 ? "neu" : (isMaxCap ? (deltaVal <= 0 ? "pos" : breached ? "neg" : "neu") : (deltaVal >= 0 ? "pos" : "neg"));
 
-  // Zona sombreada del umbral (alerta si supera máximo; zona meta verde si supera mínimo)
   const thY = yAt(series.threshold);
-  const thZoneY = padT;
-  const thZoneH = Math.max(0, thY - padT);
-  const thZoneFill = isMaxCap ? "rgba(201, 42, 42, 0.07)" : "rgba(8, 127, 91, 0.08)";
-  const thLineCol = isMaxCap ? "#c92a2a" : "#087f5b";
+  const thLineCol = isMaxCap ? "#b91c1c" : "#0f766e";
 
-  // Polígono de banda esperada (band_high izq->der + band_low der->izq)
-  const polyPts = [
-    ...series.band_high.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`),
-    ...series.band_low
-      .slice()
-      .reverse()
-      .map((v, ri) => {
-        const idx = series.band_low.length - 1 - ri;
-        return `${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)}`;
-      }),
-  ].join(" ");
+  const ptsOuterHi = outerHi.map((v, i) => [xAt(i), yAt(v)]);
+  const ptsOuterLo = outerLo.map((v, i) => [xAt(i), yAt(v)]);
+  const ptsCoreHi = series.band_high.map((v, i) => [xAt(i), yAt(v)]);
+  const ptsCoreLo = series.band_low.map((v, i) => [xAt(i), yAt(v)]);
+  const ptsBase = series.baseline.map((v, i) => [xAt(i), yAt(v)]);
+  const ptsProj = series.projected.map((v, i) => [xAt(i), yAt(v)]);
 
-  const linePath = (arr) =>
-    arr.map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
-
-  const yTicks = [yMin + (yMax - yMin) * 0.15, (yMin + yMax) / 2, yMax - (yMax - yMin) * 0.12];
+  const gid = `g_${uidPrefix}_${chartKey}`;
+  const yTicks = [yMin + (yMax - yMin) * 0.16, (yMin + yMax) / 2, yMax - (yMax - yMin) * 0.14];
   const fmtV = (v) => (series.unit === "%" ? `${v.toFixed(1)}%` : v.toFixed(2));
+  const fmtDelta = (d) => `${d >= 0 ? "+" : ""}${series.unit === "%" ? d.toFixed(1) + "%" : d.toFixed(2)}`;
 
   const hlCls = highlightKey === chartKey ? "chart-highlight" : "";
   const statusTxt = isMaxCap
     ? breached
-      ? `Supera ${series.threshold_label}`
-      : `Dentro de ${series.threshold_label}`
+      ? `Exceeds ${series.threshold_label}`
+      : `Within ${series.threshold_label}`
     : breached
-      ? `Bajo ${series.threshold_label}`
-      : `Cumple ${series.threshold_label}`;
+      ? `Below ${series.threshold_label}`
+      : `Meets ${series.threshold_label}`;
+
+  const endPt = ptsProj[ptsProj.length - 1];
+  const thPillW = Math.max(58, series.threshold_label.length * 6.2 + 14);
+  const thPillY = Math.max(padT + 2, Math.min(H - padB - 18, thY - 9));
 
   return `
     <div class="pf-band-card ${hlCls}" data-chart-key="${chartKey}">
       <div class="pf-band-head">
         <span class="pf-band-title">${series.title}</span>
-        <span class="pf-band-range-pill ${pillCls}">Rango: ${fmtV(endLo)} – ${fmtV(endHi)}</span>
+        <span class="pf-band-range-pill ${pillCls}">12M Band ${fmtV(endLo)}–${fmtV(endHi)}</span>
+      </div>
+      <div class="pf-band-metric-row">
+        <div class="pf-band-big-wrap">
+          <strong class="pf-band-big">${fmtV(endVal)}</strong>
+          <span class="pf-band-delta ${deltaCls}">${fmtDelta(deltaVal)}</span>
+        </div>
+        <span class="pf-band-range-pill ${pillCls}">${statusTxt}</span>
       </div>
       <svg class="pf-band-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.title}">
-        <rect x="${padL}" y="${thZoneY}" width="${plotW}" height="${thZoneH.toFixed(1)}" fill="${thZoneFill}" />
+        <defs>
+          <linearGradient id="${gid}_core" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${gradMain}" stop-opacity="0.24"/>
+            <stop offset="100%" stop-color="${gradMain}" stop-opacity="0.03"/>
+          </linearGradient>
+          <linearGradient id="${gid}_outer" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${gradMain}" stop-opacity="0.09"/>
+            <stop offset="100%" stop-color="${gradMain}" stop-opacity="0.01"/>
+          </linearGradient>
+          <linearGradient id="${gid}_zone" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${thLineCol}" stop-opacity="0.09"/>
+            <stop offset="100%" stop-color="${thLineCol}" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+
+        <rect x="${padL}" y="${padT}" width="${plotW}" height="${Math.max(0, thY - padT).toFixed(1)}" fill="url(#${gid}_zone)" rx="3"/>
+
         ${yTicks
           .map((tv) => {
             const ty = yAt(tv).toFixed(1);
             return `
-              <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#eef2f6" stroke-width="1" />
-              <text x="${padL - 4}" y="${(Number(ty) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#64748b">${fmtV(tv)}</text>`;
+              <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#f0ede6" stroke-width="1" />
+              <text x="${padL - 7}" y="${(Number(ty) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">${fmtV(tv)}</text>`;
           })
           .join("")}
-        <line x1="${padL}" y1="${thY.toFixed(1)}" x2="${W - padR}" y2="${thY.toFixed(1)}" stroke="${thLineCol}" stroke-width="1.2" stroke-dasharray="4 3" />
-        <text x="${W - padR - 2}" y="${Math.max(10, thY - 3).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="700" fill="${thLineCol}">${series.threshold_label}</text>
-        <polygon points="${polyPts}" fill="${bandFill}" />
-        <path d="${linePath(series.band_high)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.32" stroke-width="1" />
-        <path d="${linePath(series.band_low)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.32" stroke-width="1" />
-        <path d="${linePath(series.baseline)}" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="3 3" />
-        <path d="${linePath(series.projected)}" fill="none" stroke="${strokeCol}" stroke-width="2.1" />
-        ${series.projected
+
+        <!-- Outer P5-P95 & Core P15-P85 Smooth Gradient Cones -->
+        <path d="${smoothBandAreaPath(ptsOuterHi, ptsOuterLo)}" fill="url(#${gid}_outer)" />
+        <path d="${smoothBandAreaPath(ptsCoreHi, ptsCoreLo)}" fill="url(#${gid}_core)" />
+        <path d="${smoothSplinePath(ptsCoreHi)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.22" stroke-width="1" />
+        <path d="${smoothSplinePath(ptsCoreLo)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.22" stroke-width="1" />
+
+        <!-- Baseline Curve -->
+        <path d="${smoothSplinePath(ptsBase)}" fill="none" stroke="#a8a29e" stroke-width="1.35" stroke-dasharray="4 3" />
+
+        <!-- Mandate Threshold Line + Crisp Pill Label (Left-anchored so it never overlaps 12M terminal spline) -->
+        <line x1="${(padL + thPillW + 8).toFixed(1)}" y1="${thY.toFixed(1)}" x2="${(W - padR).toFixed(1)}" y2="${thY.toFixed(1)}" stroke="${thLineCol}" stroke-opacity="0.65" stroke-width="1.15" stroke-dasharray="3 3" />
+        <rect x="${(padL + 2).toFixed(1)}" y="${thPillY.toFixed(1)}" width="${thPillW.toFixed(1)}" height="17" rx="8.5" fill="#ffffff" stroke="${thLineCol}" stroke-opacity="0.45" stroke-width="1"/>
+        <text x="${(padL + 2 + thPillW / 2).toFixed(1)}" y="${(thPillY + 11.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="600" fill="${thLineCol}" font-family="JetBrains Mono,monospace">${series.threshold_label}</text>
+
+        <!-- Primary Smooth Projected Spline -->
+        <path d="${smoothSplinePath(ptsProj)}" fill="none" stroke="${strokeCol}" stroke-width="2.4" stroke-linecap="round" />
+
+        <!-- Single Glowing Terminal Anchor at 12M + Interactive Invisible Hover Nodes -->
+        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="8" fill="${strokeCol}" fill-opacity="0.14"/>
+        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="4" fill="${strokeCol}" stroke="#ffffff" stroke-width="2"/>
+        ${ptsProj
           .map(
-            (v, i) =>
-              `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="${i === series.projected.length - 1 ? 3.4 : 2.1}" fill="#ffffff" stroke="${strokeCol}" stroke-width="1.8"><title>${horizons[i]}: ${fmtV(v)} (Rango ${fmtV(series.band_low[i])} – ${fmtV(series.band_high[i])})</title></circle>`
+            (pt, i) =>
+              `<circle cx="${pt[0].toFixed(1)}" cy="${pt[1].toFixed(1)}" r="8" fill="transparent"><title>${horizons[i]}: ${fmtV(series.projected[i])} (P15–P85: ${fmtV(series.band_low[i])} – ${fmtV(series.band_high[i])})</title></circle>`
           )
           .join("")}
+
         ${horizons
           .map(
             (lbl, i) =>
-              `<text x="${xAt(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" fill="#64748b">${lbl}</text>`
+              `<text x="${xAt(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="${i === horizons.length - 1 ? "#111110" : "#8b877d"}" font-weight="${i === horizons.length - 1 ? "600" : "500"}" font-family="JetBrains Mono,monospace">${lbl}</text>`
           )
           .join("")}
       </svg>
       <div class="pf-band-foot">
-        <span>Actual: <strong>${fmtV(series.baseline[series.baseline.length - 1])}</strong> → Proyectado: <strong style="color:${strokeCol}">${fmtV(endVal)}</strong></span>
-        <span>${statusTxt}</span>
+        <span>Baseline <strong>${fmtV(baseEnd)}</strong> &rarr; Projected <strong style="color:${strokeCol}">${fmtV(endVal)}</strong></span>
+        <span>P15–P85 Stochastic</span>
       </div>
     </div>`;
 }
@@ -1752,13 +1951,19 @@ function renderSingleBandChartCard(chartKey, series, horizons, highlightKey) {
 function renderDynamicBandCharts(bands, highlightKey = null) {
   if (!bands) return;
   const keys = ["weight", "expected_return", "beta", "volatility"];
-  const html = keys
-    .map((k) => (bands[k] ? renderSingleBandChartCard(k, bands[k], bands.horizons || ["Hoy", "3M", "6M", "9M", "12M"], highlightKey) : ""))
-    .join("");
+  const horizons = bands.horizons || ["Today", "3M", "6M", "9M", "12M"];
   const ticketWrap = document.getElementById("ticketDynamicCharts");
-  if (ticketWrap) ticketWrap.innerHTML = html;
+  if (ticketWrap) {
+    ticketWrap.innerHTML = keys
+      .map((k) => (bands[k] ? renderSingleBandChartCard(k, bands[k], horizons, highlightKey, "pop") : ""))
+      .join("");
+  }
   const pfWrap = document.getElementById("pfDynamicCharts");
-  if (pfWrap) pfWrap.innerHTML = html;
+  if (pfWrap) {
+    pfWrap.innerHTML = keys
+      .map((k) => (bands[k] ? renderSingleBandChartCard(k, bands[k], horizons, highlightKey, "pf") : ""))
+      .join("");
+  }
 }
 
 function updateLiveDynamicPortfolioCharts(highlightKey = null) {
@@ -1766,9 +1971,9 @@ function updateLiveDynamicPortfolioCharts(highlightKey = null) {
   if (!liveBands) return;
   renderDynamicBandCharts(liveBands, highlightKey);
 
-  // Mantener también sincronizados los 4 KPI del ticket en tiempo real
   const imp = state.lastImpact;
   if (imp && liveBands.adjusted_after) {
+    renderPreTradeInstitutionalCharts(imp, liveBands);
     const b = imp.before;
     const adj = liveBands.adjusted_after;
     const dRet = Number((adj.expected_return_pct - b.expected_return_pct).toFixed(2));
@@ -1781,9 +1986,120 @@ function updateLiveDynamicPortfolioCharts(highlightKey = null) {
     if (ptSub) {
       const qLive = parseFloat(document.getElementById("inputQty").value || String(imp.quantity));
       const pLive = parseFloat(document.getElementById("inputLimitPrice").value || String(imp.limit_price));
-      ptSub.textContent = `${state.side} ${qLive} ${state.symbol} @ $${pLive.toFixed(2)} (~$${Math.round(qLive * pLive).toLocaleString("en-US")}) · Ajusta cantidad, precio o velocidad para ver moverse las bandas en vivo`;
+      ptSub.textContent = `${state.side} ${qLive} ${state.symbol} @ $${pLive.toFixed(2)} (~$${Math.round(qLive * pLive).toLocaleString("en-US")}) · Drag quantity, price or velocity to update bands live`;
     }
   }
+}
+
+function renderQuantImpactVisualCards(imp) {
+  const wrap = document.getElementById("pfQuantVisualCards");
+  if (!wrap || !imp) return;
+  const b = imp.before;
+  const a = imp.after;
+  const d = imp.deltas;
+  const p = imp.profile_used || {};
+
+  const fitBadge = document.getElementById("pfQuantFitBadge");
+  if (fitBadge) {
+    fitBadge.textContent = `Fit ${imp.fit_score}/100`;
+    fitBadge.className = `pill ${imp.fit_tone === "green" ? "pill-green" : imp.fit_tone === "amber" ? "pill-amber" : "pill-red"}`;
+  }
+
+  const maxSingle = Number(p.max_single_position_pct || 15);
+  const maxVol = Number(p.max_portfolio_volatility_pct || 18.5);
+  const targetRet = Number(p.target_annual_return_pct || 11);
+
+  const wPct = Math.min(100, (d.symbol_weight_after_pct / Math.max(1, maxSingle)) * 100);
+  const vPct = Math.min(100, (a.volatility_pct / Math.max(1, maxVol)) * 100);
+  const rPct = Math.min(100, (a.expected_return_pct / Math.max(1, targetRet * 1.25)) * 100);
+
+  const pill = (val, unit, invertGood = false) => {
+    const s = val >= 0 ? "+" : "";
+    const good = invertGood ? val <= 0 : val >= 0;
+    const cls = Math.abs(val) < 0.01 ? "pill-slate" : good ? "pill-green" : "pill-red";
+    return `<span class="pill ${cls}">${s}${val.toFixed(2)}${unit}</span>`;
+  };
+
+  wrap.innerHTML = `
+    <div class="q-vcard">
+      <div class="qv-head">
+        <span>${imp.symbol} Position Weight</span>
+        ${pill(d.symbol_weight_delta_pct, "%", d.symbol_weight_after_pct > maxSingle)}
+      </div>
+      <div class="qv-vals">
+        <span class="qv-before">${d.symbol_weight_before_pct.toFixed(1)}%</span>
+        <span class="qv-arrow">&rarr;</span>
+        <strong class="qv-after">${d.symbol_weight_after_pct.toFixed(1)}%</strong>
+      </div>
+      <div class="qv-bar-track"><div class="qv-bar-fill ${d.symbol_weight_after_pct > maxSingle ? "warn" : ""}" style="width:${wPct.toFixed(1)}%"></div></div>
+      <div class="qv-foot"><span>Single-name cap: ${maxSingle.toFixed(0)}%</span><span>${d.symbol_weight_after_pct > maxSingle ? "Exceeds cap" : "Within cap"}</span></div>
+    </div>
+
+    <div class="q-vcard">
+      <div class="qv-head">
+        <span>Annualized Volatility</span>
+        ${pill(d.volatility_delta_pct, "%", true)}
+      </div>
+      <div class="qv-vals">
+        <span class="qv-before">${b.volatility_pct.toFixed(1)}%</span>
+        <span class="qv-arrow">&rarr;</span>
+        <strong class="qv-after">${a.volatility_pct.toFixed(1)}%</strong>
+      </div>
+      <div class="qv-bar-track"><div class="qv-bar-fill ${a.volatility_pct > maxVol ? "warn" : ""}" style="width:${vPct.toFixed(1)}%"></div></div>
+      <div class="qv-foot"><span>Volatility cap: ${maxVol.toFixed(1)}%</span><span>${a.volatility_pct > maxVol ? "Above limit" : "Controlled"}</span></div>
+    </div>
+
+    <div class="q-vcard">
+      <div class="qv-head">
+        <span>Expected 12M Return</span>
+        ${pill(d.expected_return_delta_pct, "%", false)}
+      </div>
+      <div class="qv-vals">
+        <span class="qv-before">${b.expected_return_pct.toFixed(1)}%</span>
+        <span class="qv-arrow">&rarr;</span>
+        <strong class="qv-after">${a.expected_return_pct.toFixed(1)}%</strong>
+      </div>
+      <div class="qv-bar-track"><div class="qv-bar-fill" style="width:${rPct.toFixed(1)}%"></div></div>
+      <div class="qv-foot"><span>Annual target: ${targetRet.toFixed(1)}%</span><span>${a.expected_return_pct >= targetRet ? "On target" : "Below target"}</span></div>
+    </div>
+
+    <div class="q-vcard">
+      <div class="qv-head">
+        <span>Market Beta &amp; Sharpe Efficiency</span>
+        ${pill(d.sharpe_delta, " SR", false)}
+      </div>
+      <div class="qv-pair-grid">
+        <div class="qv-sub-box">
+          <small>Beta (vs S&amp;P 500)</small>
+          <div class="qv-vals" style="font-size:13px;"><span class="qv-before">${b.beta.toFixed(2)}</span><span class="qv-arrow">&rarr;</span><strong class="qv-after" style="font-size:16px;">${a.beta.toFixed(2)}</strong></div>
+        </div>
+        <div class="qv-sub-box">
+          <small>Sharpe Ratio</small>
+          <div class="qv-vals" style="font-size:13px;"><span class="qv-before">${b.sharpe_ratio.toFixed(2)}</span><span class="qv-arrow">&rarr;</span><strong class="qv-after" style="font-size:16px;">${a.sharpe_ratio.toFixed(2)}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="q-vcard span-2">
+      <div class="qv-head">
+        <span>Downside Risk &amp; Liquidity Reserve</span>
+        <span class="pill ${a.cash_usd < 0 ? "pill-red" : "pill-slate"}">Cash ${a.cash_pct}% NAV</span>
+      </div>
+      <div class="qv-pair-grid" style="grid-template-columns:repeat(3,1fr);">
+        <div class="qv-sub-box">
+          <small>Monthly VaR (95%)</small>
+          <div class="qv-vals"><span class="qv-before">-$${Math.round(b.var_95_monthly_usd).toLocaleString("en-US")}</span><span class="qv-arrow">&rarr;</span><strong class="qv-after" style="font-size:15px;">-$${Math.round(a.var_95_monthly_usd).toLocaleString("en-US")}</strong></div>
+        </div>
+        <div class="qv-sub-box">
+          <small>-10% Market Stress</small>
+          <div class="qv-vals"><span class="qv-before">${b.stress_mkt_minus10_pct}%</span><span class="qv-arrow">&rarr;</span><strong class="qv-after" style="font-size:15px;">${a.stress_mkt_minus10_pct}%</strong></div>
+        </div>
+        <div class="qv-sub-box">
+          <small>Available Cash</small>
+          <div class="qv-vals"><span class="qv-before">$${Math.round(b.cash_usd).toLocaleString("en-US")}</span><span class="qv-arrow">&rarr;</span><strong class="qv-after ${a.cash_usd < 0 ? "txt-red" : ""}" style="font-size:15px;">$${Math.round(a.cash_usd).toLocaleString("en-US")}</strong></div>
+        </div>
+      </div>
+    </div>`;
 }
 
 function renderPortfolioImpact(imp) {
@@ -1791,6 +2107,7 @@ function renderPortfolioImpact(imp) {
   const a = imp.after;
   const d = imp.deltas;
   const rp = imp.recommended_protection;
+  const maxSingle = Number((imp.profile_used && imp.profile_used.max_single_position_pct) || 15);
 
   const pillCls = imp.fit_tone === "green" ? "pill-green" : imp.fit_tone === "amber" ? "pill-amber" : "pill-red";
   const tiFit = document.getElementById("tiFitPill");
@@ -1805,15 +2122,12 @@ function renderPortfolioImpact(imp) {
   }
   const ptSub = document.getElementById("ptModalSub");
   if (ptSub) {
-    ptSub.textContent = `${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)} (~$${imp.order_value_usd.toLocaleString("en-US")}) · Ajusta cantidad, precio o velocidad para ver moverse las bandas en vivo`;
+    ptSub.textContent = `${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)} (~$${imp.order_value_usd.toLocaleString("en-US")}) · Drag quantity, price or velocity to update bands live`;
   }
   const pfPill = document.getElementById("pfActiveOrderPill");
   if (pfPill) {
-    pfPill.textContent = `Orden conectada: ${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)}`;
+    pfPill.textContent = `Active Order: ${imp.side} ${imp.quantity} ${imp.symbol} @ $${Number(imp.limit_price).toFixed(2)}`;
   }
-
-  const miniBadge = document.getElementById("fitMiniBadge");
-  if (miniBadge) miniBadge.textContent = `${imp.fit_score}`;
 
   const adjAfter = imp.dynamic_bands && imp.dynamic_bands.adjusted_after ? imp.dynamic_bands.adjusted_after : a;
   const adjRetDelta = Number((adjAfter.expected_return_pct - b.expected_return_pct).toFixed(2));
@@ -1826,16 +2140,19 @@ function renderPortfolioImpact(imp) {
 
   if (imp.dynamic_bands) {
     renderDynamicBandCharts(imp.dynamic_bands);
+    renderPreTradeInstitutionalCharts(imp, imp.dynamic_bands);
   }
   if (imp.order_advisor) {
     renderOrderAdvisor(imp);
   }
+  renderVeloraPortfolioDashboard(imp);
+  renderQuantImpactVisualCards(imp);
 
   const showCombo = imp.side === "BUY" && rp && rp.needs_adjustment;
   const sizingRow = document.getElementById("tiSizingRow");
   if (showCombo) {
     document.getElementById("tiSizingMsg").textContent = rp.summary;
-    document.getElementById("btnApplyOptimalTicket").textContent = "Aplicar Combo";
+    document.getElementById("btnApplyOptimalTicket").textContent = "Apply Recipe";
     sizingRow.classList.remove("hidden");
   } else {
     sizingRow.classList.add("hidden");
@@ -1845,109 +2162,133 @@ function renderPortfolioImpact(imp) {
   ring.textContent = imp.fit_score;
   ring.className = `pf-score-ring ${imp.fit_tone === "green" ? "" : imp.fit_tone}`;
   document.getElementById("pfFitLabel").textContent = `${imp.fit_label} (${imp.fit_score}/100)`;
-  document.getElementById("pfAssetMetaBadge").textContent = `${imp.symbol} · ${imp.asset_sector} · β ${imp.asset_beta} · Vol ${imp.asset_vol}% (${imp.asset_calibration_source})`;
+  document.getElementById("pfAssetMetaBadge").textContent = `${imp.symbol} · ${imp.asset_sector} · β ${imp.asset_beta} · Vol ${imp.asset_vol}%`;
   document.getElementById("pfSizingAdvice").textContent = imp.sizing_advice;
   document.getElementById("pfProtectionLinkText").textContent = rp ? rp.summary : "";
 
   const optFullBtn = document.getElementById("btnApplyOptimalFull");
   if (showCombo) {
-    optFullBtn.textContent = `Aplicar Sizing + ${rp.recommended_mode_label}`;
+    optFullBtn.textContent = `Apply ${rp.recommended_qty} sh + ${rp.recommended_mode_label}`;
     optFullBtn.classList.remove("hidden");
   } else {
     optFullBtn.classList.add("hidden");
   }
 
-  document.getElementById("pfOrderSummaryLbl").textContent =
-    `${imp.side} ${imp.quantity} ${imp.symbol} @ $${imp.limit_price.toFixed(2)} ($${imp.order_value_usd.toLocaleString("en-US")})`;
+  const ordSummary = document.getElementById("pfOrderSummaryLbl");
+  if (ordSummary) {
+    ordSummary.textContent = `${imp.side} ${imp.quantity} ${imp.symbol} @ $${imp.limit_price.toFixed(2)} ($${imp.order_value_usd.toLocaleString("en-US")})`;
+  }
 
-  document.getElementById("pfWarningsList").innerHTML = imp.warnings.map((w) => `<li><strong>RIESGO:</strong> ${w}</li>`).join("");
-  document.getElementById("pfPositivesList").innerHTML = imp.positives.map((p) => `<li class="ok-flag"><strong>OK:</strong> ${p}</li>`).join("");
+  document.getElementById("pfWarningsList").innerHTML = imp.warnings.map((w) => `<li><strong>RISK:</strong> ${w}</li>`).join("");
+  document.getElementById("pfPositivesList").innerHTML = imp.positives.map((posMsg) => `<li class="ok-flag"><strong>OK:</strong> ${posMsg}</li>`).join("");
 
-  const fmtD = (val, unit = "", invertGood = false) => {
-    const s = val >= 0 ? "+" : "";
-    const good = invertGood ? val <= 0 : val >= 0;
-    const cls = Math.abs(val) < 0.005 ? "" : good ? "txt-green" : "txt-red";
-    return `<strong class="${cls}">${s}${val.toFixed(2)}${unit}</strong>`;
-  };
+  // VISUAL PORTFOLIO HOLDINGS GALLERY (REPLACES EXCEL TABLE)
+  const beforeWeightMap = {};
+  b.positions.forEach((pos) => (beforeWeightMap[pos.symbol] = pos.weight_pct));
+  const maxBarScale = Math.max(30, maxSingle * 1.5, ...a.positions.map((pos) => pos.weight_pct));
+  const capTickPct = Math.min(96, (maxSingle / maxBarScale) * 100);
 
-  const rows = [
-    ["Peso de " + imp.symbol, `${d.symbol_weight_before_pct}%`, `${d.symbol_weight_after_pct}%`, fmtD(d.symbol_weight_delta_pct, "%", d.symbol_weight_after_pct > imp.profile_used.max_single_position_pct)],
-    ["Rentabilidad Anual Esperada", `${b.expected_return_pct}%`, `${a.expected_return_pct}%`, fmtD(d.expected_return_delta_pct, "%", false)],
-    ["Volatilidad Anual (Markowitz)", `${b.volatility_pct}%`, `${a.volatility_pct}%`, fmtD(d.volatility_delta_pct, "%", true)],
-    ["Beta frente al Mercado (S&P 500)", `${b.beta.toFixed(2)}`, `${a.beta.toFixed(2)}`, fmtD(d.beta_delta, "", true)],
-    ["Ratio de Sharpe (Eficiencia)", `${b.sharpe_ratio.toFixed(2)}`, `${a.sharpe_ratio.toFixed(2)}`, fmtD(d.sharpe_delta, "", false)],
-    ["VaR 95% Mensual (Riesgo)", `-$${b.var_95_monthly_usd.toLocaleString("en-US")}`, `-$${a.var_95_monthly_usd.toLocaleString("en-US")}`, fmtD(d.var_95_delta_usd, "$", true)],
-    ["Stress Test (-10% Mercado)", `${b.stress_mkt_minus10_pct}%`, `${a.stress_mkt_minus10_pct}%`, fmtD(Number((a.stress_mkt_minus10_pct - b.stress_mkt_minus10_pct).toFixed(2)), "%", false)],
-    ["Liquidez Disponible (Cash)", `$${b.cash_usd.toLocaleString("en-US")}`, `$${a.cash_usd.toLocaleString("en-US")}`, `<strong class="${a.cash_usd < 0 ? "txt-red" : ""}">${a.cash_pct}% NAV</strong>`],
-    ["Diversificación (Effective N)", `${b.effective_n}`, `${a.effective_n}`, fmtD(Number((a.effective_n - b.effective_n).toFixed(2)), "", false)],
-  ];
-  document.getElementById("pfImpactTableBody").innerHTML = rows
-    .map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td><strong>${r[2]}</strong></td><td>${r[3]}</td></tr>`)
-    .join("");
-
-  document.getElementById("pfSectorBars").innerHTML = imp.sector_comparison
-    .map((s) => {
-      const ds = s.delta_pct >= 0 ? `+${s.delta_pct}%` : `${s.delta_pct}%`;
+  const cardsHtml = a.positions
+    .map((pos) => {
+      const bw = beforeWeightMap[pos.symbol] || 0;
+      const isTarget = pos.symbol === imp.symbol;
+      const overCap = pos.weight_pct > maxSingle;
+      const barW = Math.min(100, (pos.weight_pct / maxBarScale) * 100);
+      const holdingObj = state.portfolio ? state.portfolio.holdings.find((h) => h.symbol.toUpperCase() === pos.symbol) : null;
       return `
-        <div class="pf-sec-row">
-          <div class="pf-sec-head">
-            <span><strong>${s.sector}</strong>${s.is_target_sector ? " (Orden)" : ""}</span>
-            <span>${s.before_pct}% → <strong>${s.after_pct}%</strong> (${ds})</span>
+        <div class="holding-vcard ${isTarget ? "is-target" : ""}">
+          <div class="hv-top">
+            <div class="hv-id">
+              <span class="hv-avatar">${pos.symbol.slice(0, 4)}</span>
+              <div>
+                <strong>${pos.symbol} ${isTarget ? '<span class="pill pill-green">Active Order</span>' : ""}</strong>
+                <small>${pos.sector}</small>
+              </div>
+            </div>
+            <div class="hv-val">
+              <strong>$${Math.round(pos.value_usd).toLocaleString("en-US")}</strong>
+              <small>$${pos.price.toFixed(2)} / sh</small>
+            </div>
           </div>
-          <div class="pf-sec-track">
-            <div class="pf-sec-fill ${s.is_target_sector ? "target" : ""}" style="width:${Math.min(100, s.after_pct)}%"></div>
+
+          <div class="hv-bar-wrap">
+            <div class="hv-bar-head">
+              <span>Weight: ${bw.toFixed(1)}% &rarr; <strong class="${overCap ? "txt-red" : ""}">${pos.weight_pct.toFixed(1)}%</strong></span>
+              <span>Cap ${maxSingle.toFixed(0)}%</span>
+            </div>
+            <div class="hv-bar-track">
+              <div class="hv-bar-fill ${overCap ? "over-cap" : ""}" style="width:${barW.toFixed(1)}%"></div>
+              <span class="hv-cap-tick" style="left:${capTickPct.toFixed(1)}%" title="Single-stock cap (${maxSingle}%)"></span>
+            </div>
+          </div>
+
+          <div class="hv-foot">
+            <div class="hv-meta-tags">
+              <span>β ${pos.beta.toFixed(2)}</span>
+              <span>&middot;</span>
+              <span>${holdingObj ? `${holdingObj.shares} sh` : `0 → ${pos.shares} sh`}</span>
+            </div>
+            <div class="hv-edit-grp">
+              ${holdingObj ? `<input type="number" min="1" step="1" value="${holdingObj.shares}" class="hv-sh-input pf-sh-edit" data-sym="${pos.symbol}" title="Edit share count" />` : ""}
+              ${holdingObj ? `<button type="button" class="hv-del-btn pf-del-btn" data-sym="${pos.symbol}" title="Remove position">&times;</button>` : ""}
+            </div>
           </div>
         </div>`;
     })
     .join("");
 
-  const beforeWeightMap = {};
-  b.positions.forEach((p) => (beforeWeightMap[p.symbol] = p.weight_pct));
+  const cashBarW = Math.min(100, Math.max(0, (a.cash_pct / maxBarScale) * 100));
+  const cashCardHtml = `
+    <div class="holding-vcard is-cash">
+      <div class="hv-top">
+        <div class="hv-id">
+          <span class="hv-avatar">USD</span>
+          <div>
+            <strong>Cash Reserve</strong>
+            <small>Unencumbered liquidity</small>
+          </div>
+        </div>
+        <div class="hv-val">
+          <strong class="${a.cash_usd < 0 ? "txt-red" : ""}">$${Math.round(a.cash_usd).toLocaleString("en-US")}</strong>
+          <small>${a.cash_pct}% NAV</small>
+        </div>
+      </div>
+      <div class="hv-bar-wrap">
+        <div class="hv-bar-head">
+          <span>Before: ${b.cash_pct}% &rarr; <strong>${a.cash_pct}%</strong></span>
+          <span>Dry Powder</span>
+        </div>
+        <div class="hv-bar-track">
+          <div class="hv-bar-fill" style="width:${cashBarW.toFixed(1)}%;background:#e59a3c;"></div>
+        </div>
+      </div>
+      <div class="hv-foot">
+        <div class="hv-meta-tags"><span>β 0.00</span><span>&middot;</span><span>Zero vol</span></div>
+        <span class="pill ${a.cash_usd < 0 ? "pill-red" : "pill-slate"}">${a.cash_usd < 0 ? "Margin Used" : "Funded"}</span>
+      </div>
+    </div>`;
 
-  document.getElementById("pfHoldingsTableWrap").innerHTML = `
-    <table class="orders-table">
-      <thead>
-        <tr><th>Ticker</th><th>Sector</th><th>Acciones</th><th>Precio Ref.</th><th>Peso Actual</th><th>Nuevo Peso</th><th>Beta</th><th></th></tr>
-      </thead>
-      <tbody>
-        ${a.positions
-          .map((pos) => {
-            const bw = beforeWeightMap[pos.symbol] || 0;
-            const isTarget = pos.symbol === imp.symbol;
-            const holdingObj = state.portfolio ? state.portfolio.holdings.find((h) => h.symbol.toUpperCase() === pos.symbol) : null;
-            return `
-              <tr style="${isTarget ? "background:#eff6ff;" : ""}">
-                <td><strong>${pos.symbol}</strong> ${isTarget ? '<span class="pill pill-green">Orden</span>' : ""}</td>
-                <td>${pos.sector}</td>
-                <td>${holdingObj ? `<input type="number" min="1" step="1" value="${holdingObj.shares}" class="m-num-input pf-sh-edit" data-sym="${pos.symbol}" />` : `<span>0 → <strong>${pos.shares}</strong></span>`}</td>
-                <td>$${pos.price.toFixed(2)}</td>
-                <td>${bw.toFixed(1)}%</td>
-                <td><strong>${pos.weight_pct.toFixed(1)}%</strong></td>
-                <td>${pos.beta.toFixed(2)}</td>
-                <td>${holdingObj ? `<button class="ib-btn-outline-sm pf-del-btn" data-sym="${pos.symbol}">X</button>` : ""}</td>
-              </tr>`;
-          })
-          .join("")}
-      </tbody>
-    </table>`;
-
-  document.querySelectorAll(".pf-sh-edit").forEach((inp) => {
-    inp.addEventListener("change", (e) => {
-      const sym = e.target.dataset.sym;
-      const h = state.portfolio.holdings.find((x) => x.symbol.toUpperCase() === sym);
-      if (h) {
-        h.shares = Math.max(1, parseFloat(e.target.value || "1"));
+  const holdWrap = document.getElementById("pfHoldingsTableWrap");
+  if (holdWrap) {
+    holdWrap.innerHTML = cardsHtml + cashCardHtml;
+    holdWrap.querySelectorAll(".pf-sh-edit").forEach((inp) => {
+      inp.addEventListener("change", (e) => {
+        const sym = e.target.dataset.sym;
+        const h = state.portfolio.holdings.find((x) => x.symbol.toUpperCase() === sym);
+        if (h) {
+          h.shares = Math.max(1, parseFloat(e.target.value || "1"));
+          savePortfolioAndRefresh();
+        }
+      });
+    });
+    holdWrap.querySelectorAll(".pf-del-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const sym = e.target.dataset.sym;
+        state.portfolio.holdings = state.portfolio.holdings.filter((x) => x.symbol.toUpperCase() !== sym);
         savePortfolioAndRefresh();
-      }
+      });
     });
-  });
-  document.querySelectorAll(".pf-del-btn").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      const sym = e.target.dataset.sym;
-      state.portfolio.holdings = state.portfolio.holdings.filter((x) => x.symbol.toUpperCase() !== sym);
-      savePortfolioAndRefresh();
-    });
-  });
+  }
 }
 
 // ============================================================
@@ -1995,13 +2336,13 @@ async function refreshBrokerROI() {
     if (!resp.ok) return;
     const data = await resp.json();
     const k = data.kpis;
-    document.getElementById("kpiNetImpact").textContent = `+$${k.total_broker_net_impact_musd.toFixed(2)}M/año`;
+    document.getElementById("kpiNetImpact").textContent = `+$${k.total_broker_net_impact_musd.toFixed(2)}M/yr`;
     document.getElementById("kpiVolPreserved").textContent = `${k.overall_volume_preserved_pct}%`;
-    document.getElementById("kpiFeeRecovered").textContent = `+$${k.fee_recovered_by_pro_modes_kusd.toFixed(0)}K comisiones recuperadas vs cancelación ciega`;
+    document.getElementById("kpiFeeRecovered").textContent = `+$${k.fee_recovered_by_pro_modes_kusd.toFixed(0)}K fees recovered vs. blind cancel`;
     document.getElementById("kpiClientSaved").textContent = `$${k.client_capital_protected_musd.toFixed(1)}M`;
-    document.getElementById("kpiAccountsSaved").textContent = `~${k.accounts_retained_yearly.toLocaleString("en-US")} cuentas retenidas/año (+$${k.retained_ltv_revenue_musd}M LTV)`;
+    document.getElementById("kpiAccountsSaved").textContent = `~${k.accounts_retained_yearly.toLocaleString("en-US")} accounts retained/yr (+$${k.retained_ltv_revenue_musd}M LTV)`;
     document.getElementById("kpiArrAndMargin").textContent = `$${(k.premium_arr_musd + k.margin_bad_debt_avoided_kusd / 1000).toFixed(2)}M`;
-    document.getElementById("kpiPremSubs").textContent = `${k.premium_subscribers.toLocaleString("en-US")} suscriptores ($${k.premium_arr_musd}M ARR) + $${k.margin_bad_debt_avoided_kusd}K margen`;
+    document.getElementById("kpiPremSubs").textContent = `${k.premium_subscribers.toLocaleString("en-US")} subscribers ($${k.premium_arr_musd}M ARR) + $${k.margin_bad_debt_avoided_kusd}K margin`;
     document.getElementById("execThesisBox").textContent = data.executive_thesis;
   } catch (e) {}
 }
@@ -2014,13 +2355,13 @@ async function loadAuditLog() {
     state.lastAuditLog = data.receipts || [];
     const wrap = document.getElementById("auditLogTableWrap");
     if (!state.lastAuditLog.length) {
-      wrap.innerHTML = `<p class="empty-state">Ejecuta una simulación para registrar recibos MiFID II.</p>`;
+      wrap.innerHTML = `<p class="empty-state">Run a simulation to log MiFID II receipts.</p>`;
       return;
     }
     wrap.innerHTML = `
       <table class="orders-table">
         <thead>
-          <tr><th>Receipt ID</th><th>UTC</th><th>Activo</th><th>Modo</th><th>Decisión</th><th>Toxicidad</th><th>Vol. Preservado</th><th>SHA-256</th></tr>
+          <tr><th>Receipt ID</th><th>UTC</th><th>Asset</th><th>Mode</th><th>Decision</th><th>Toxicity</th><th>Vol. Retained</th><th>SHA-256</th></tr>
         </thead>
         <tbody>
           ${state.lastAuditLog
@@ -2045,7 +2386,7 @@ async function loadAuditLog() {
 
 
 // ============================================================
-// RENDERIZADOR DEL ASESOR PRESCRIPTIVO DE ORDEN SEGÚN CARTERA
+// PRESCRIPTIVE PORTFOLIO-DRIVEN ORDER ADVISOR RENDERER
 // ============================================================
 function renderOrderAdvisor(imp) {
   const adv = imp.order_advisor;
@@ -2060,9 +2401,9 @@ function renderOrderAdvisor(imp) {
   const goalsEl = document.getElementById("advGoalsStrip");
   if (goalsEl) {
     goalsEl.innerHTML =
-      `Tus objetivos: <strong>Máx. Vol ${ps.max_vol_pct}%</strong> · ` +
-      `<strong>Peso máx. ${Math.round(ps.max_single_pct)}%</strong> · ` +
-      `<strong>Meta ${Number(ps.target_return_pct).toFixed(1)}%/año</strong> · ` +
+      `Your mandate: <strong>Max Vol ${ps.max_vol_pct}%</strong> · ` +
+      `<strong>Max Weight ${Math.round(ps.max_single_pct)}%</strong> · ` +
+      `<strong>Target ${Number(ps.target_return_pct).toFixed(1)}%/yr</strong> · ` +
       `<strong>Drawdown ≤${Math.round(ps.max_drawdown_pct)}%</strong>`;
   }
 
@@ -2070,23 +2411,23 @@ function renderOrderAdvisor(imp) {
   document.getElementById("advArchetypeTitle").textContent = adv.archetype_title;
   document.getElementById("advRecMode").textContent = `Smart Limit · ${adv.recommended_mode_label}`;
   const estVal = Math.round(adv.recommended_qty * adv.recommended_limit_price);
-  document.getElementById("advRecQty").textContent = `${adv.recommended_qty} acc. (~$${estVal.toLocaleString("en-US")})`;
+  document.getElementById("advRecQty").textContent = `${adv.recommended_qty} sh (~$${estVal.toLocaleString("en-US")})`;
   const dirSign = imp.side === "BUY" ? "-" : "+";
   document.getElementById("advRecPriceTif").textContent = `$${Number(adv.recommended_limit_price).toFixed(2)} (${dirSign}${adv.entry_discount_pct}%) · ${adv.recommended_tif}`;
 
   const hEl = document.getElementById("advVolHeadroom");
   const hr = Number(adv.vol_headroom_pct || 0);
-  hEl.textContent = `${hr >= 0 ? "+" : ""}${hr.toFixed(1)}% hasta techo ${ps.max_vol_pct}%`;
+  hEl.textContent = `${hr >= 0 ? "+" : ""}${hr.toFixed(1)}% below ${ps.max_vol_pct}% cap`;
   hEl.className = hr < 1.0 ? "txt-red" : hr < 2.5 ? "" : "txt-green";
 
   const chipsEl = document.getElementById("advRulesChips");
   if (chipsEl) {
     chipsEl.innerHTML = [
-      `Velocidad ≤ ${r.max_drop_pct}%`,
+      `Velocity ≤ ${r.max_drop_pct}%`,
       `RVOL ≤ ${r.max_rvol}x`,
       `ATR ≤ ${r.max_atr_multiple}x`,
       `RSI ≥ ${r.min_rsi}`,
-      `Divergencia ≤ ${r.max_benchmark_divergence_pct}%`,
+      `Divergence ≤ ${r.max_benchmark_divergence_pct}%`,
     ]
       .map((txt) => `<span class="adv-rule-chip">${txt}</span>`)
       .join("");
@@ -2122,11 +2463,11 @@ function bindLiveLabEvents() {
       const apiSecret = (document.getElementById("inpAlpacaSecret").value || "").trim();
       const msgEl = document.getElementById("alpacaConnectMsg");
       if (!apiKey || !apiSecret) {
-        msgEl.textContent = "Introduce tanto tu API Key ID como tu Secret Key de Alpaca Paper Trading.";
+        msgEl.textContent = "Enter both your Alpaca Paper API Key ID and Secret Key.";
         return;
       }
       btnConnect.disabled = true;
-      btnConnect.textContent = "Conectando...";
+      btnConnect.textContent = "Connecting...";
       try {
         const resp = await fetch("/api/v1/alpaca/connect", {
           method: "POST",
@@ -2136,10 +2477,10 @@ function bindLiveLabEvents() {
         const data = await resp.json();
         renderAlpacaStatus(data);
       } catch (err) {
-        msgEl.textContent = `Error conectando con Alpaca: ${err}`;
+        msgEl.textContent = `Error connecting to Alpaca: ${err}`;
       } finally {
         btnConnect.disabled = false;
-        btnConnect.textContent = "Conectar Alpaca Paper";
+        btnConnect.textContent = "Connect Alpaca Paper";
       }
     });
   }
@@ -2163,7 +2504,7 @@ function bindLiveLabEvents() {
       const px = parseFloat(document.getElementById("labLimitPx").value || "100");
       const mode = document.getElementById("labMode").value || "ADAPTIVE_AUTO";
       btnCreate.disabled = true;
-      btnCreate.textContent = "Registrando...";
+      btnCreate.textContent = "Logging...";
       try {
         const resp = await fetch("/api/v1/alpaca/shadow-orders", {
           method: "POST",
@@ -2183,7 +2524,7 @@ function bindLiveLabEvents() {
         }
       } finally {
         btnCreate.disabled = false;
-        btnCreate.textContent = "Lanzar Experimento A/B";
+        btnCreate.textContent = "Launch A/B Experiment";
       }
     });
   }
@@ -2192,7 +2533,7 @@ function bindLiveLabEvents() {
   if (btnPoll) {
     btnPoll.addEventListener("click", async () => {
       btnPoll.disabled = true;
-      btnPoll.textContent = "Evaluando...";
+      btnPoll.textContent = "Evaluating...";
       try {
         const resp = await fetch("/api/v1/alpaca/shadow-orders/poll", { method: "POST" });
         if (resp.ok) {
@@ -2202,7 +2543,7 @@ function bindLiveLabEvents() {
         }
       } finally {
         btnPoll.disabled = false;
-        btnPoll.textContent = "Evaluar Órdenes Ahora";
+        btnPoll.textContent = "Evaluate Orders Now";
       }
     });
   }
@@ -2247,8 +2588,8 @@ function bindLiveLabEvents() {
       const cfg = readForwardForm();
       const msgEl = document.getElementById("fwdStatusMsg");
       btnSeedNow.disabled = true;
-      btnSeedNow.textContent = "Sembrando cesta...";
-      if (msgEl) msgEl.textContent = "Obteniendo precios reales de Alpaca/Mercado y sembrando cesta A/B diaria...";
+      btnSeedNow.textContent = "Seeding basket...";
+      if (msgEl) msgEl.textContent = "Fetching live Alpaca/Market prices and seeding daily A/B basket...";
       try {
         const resp = await fetch("/api/v1/forward-test/seed-now", {
           method: "POST",
@@ -2266,12 +2607,12 @@ function bindLiveLabEvents() {
           renderShadowOrders(data.orders || [], data.summary || {});
           await loadForwardTestStatus();
           if (msgEl && data.session) {
-            msgEl.textContent = `Sesión ${data.session.session_id} (${data.session.session_date}): ${data.session.notes}.`;
+            msgEl.textContent = `Session ${data.session.session_id} (${data.session.session_date}): ${data.session.notes}.`;
           }
         }
       } finally {
         btnSeedNow.disabled = false;
-        btnSeedNow.textContent = "Lanzar Cesta Hoy";
+        btnSeedNow.textContent = "Seed Basket Today";
       }
     });
   }
@@ -2281,8 +2622,8 @@ function bindLiveLabEvents() {
     btnRunBmk.addEventListener("click", async () => {
       const msgEl = document.getElementById("benchmarkStatusMsg");
       btnRunBmk.disabled = true;
-      btnRunBmk.textContent = "Descargando 2 años reales...";
-      msgEl.textContent = "Ejecutando backtest masivo sobre 20 acciones reales de EE.UU. (2 años de velas diarias + QQQ, sin sesgo de futuro)... puede tardar 10-20 segundos.";
+      btnRunBmk.textContent = "Downloading 2Y data...";
+      msgEl.textContent = "Running causal backtest across 20 US equities (2 years daily bars + QQQ, zero look-ahead)... this may take 10–20 seconds.";
       try {
         const resp = await fetch("/api/v1/benchmark/run", {
           method: "POST",
@@ -2293,13 +2634,13 @@ function bindLiveLabEvents() {
           const data = await resp.json();
           renderBenchmarkSummary(data.summary);
         } else {
-          msgEl.textContent = "Error ejecutando el benchmark histórico.";
+          msgEl.textContent = "Error running historical benchmark.";
         }
       } catch (err) {
-        msgEl.textContent = `Error de red ejecutando benchmark: ${err}`;
+        msgEl.textContent = `Network error running benchmark: ${err}`;
       } finally {
         btnRunBmk.disabled = false;
-        btnRunBmk.textContent = "Ejecutar Benchmark Real";
+        btnRunBmk.textContent = "Run Historical Benchmark";
       }
     });
   }
@@ -2324,21 +2665,21 @@ function renderAlpacaStatus(data) {
   if (data.connected && data.account) {
     const a = data.account;
     const c = data.clock || {};
-    pill.textContent = "ALPACA PAPER CONECTADO";
+    pill.textContent = "ALPACA PAPER CONNECTED";
     pill.className = "pill pill-green";
     strip.classList.remove("hidden");
     if (btnDisc) btnDisc.classList.remove("hidden");
     document.getElementById("alpEquity").textContent = `$${Number(a.equity).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-    document.getElementById("alpAccountNum").textContent = `Cuenta ${a.account_number || ""} · ${a.status || "ACTIVE"}`;
+    document.getElementById("alpAccountNum").textContent = `Account ${a.account_number || ""} · ${a.status || "ACTIVE"}`;
     document.getElementById("alpCash").textContent = `$${Number(a.buying_power).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
-    document.getElementById("alpClockLbl").textContent = c.is_open ? "NYSE/NASDAQ: ABIERTO" : "NYSE/NASDAQ: CERRADO (fuera de horario)";
-    msgEl.textContent = "Conexión en vivo verificada contra paper-api.alpaca.markets. Las órdenes aprobadas por ShieldOrder se enrutan a tu cuenta Paper Trading.";
+    document.getElementById("alpClockLbl").textContent = c.is_open ? "NYSE/NASDAQ: OPEN" : "NYSE/NASDAQ: CLOSED (after-hours)";
+    msgEl.textContent = "Live connection verified against paper-api.alpaca.markets. ShieldOrder-approved orders route directly to your Paper Trading account.";
   } else {
-    pill.textContent = data.mode === "AUTH_ERROR" ? "CLAVES INVÁLIDAS" : "DESCONECTADO";
+    pill.textContent = data.mode === "AUTH_ERROR" ? "INVALID KEYS" : "DISCONNECTED";
     pill.className = data.mode === "AUTH_ERROR" ? "pill pill-red" : "pill pill-amber";
     strip.classList.add("hidden");
     if (btnDisc) btnDisc.classList.add("hidden");
-    msgEl.textContent = data.message || "Conecta tus claves gratuitas de Alpaca Paper Trading en app.alpaca.markets.";
+    msgEl.textContent = data.message || "Connect your free Alpaca Paper Trading keys at app.alpaca.markets.";
   }
   if (data.shadow_summary) {
     updateShadowSummaryKpis(data.shadow_summary);
@@ -2349,14 +2690,14 @@ function updateShadowSummaryKpis(s) {
   const elC = document.getElementById("alpShadowCount");
   if (elC) elC.textContent = String(s.total_shadow_orders || 0);
   const elR = document.getElementById("alpRoutedCount");
-  if (elR) elR.textContent = `${s.alpaca_orders_routed || 0} enrutadas a Alpaca · ${s.protected_events_count || 0} protegidas`;
+  if (elR) elR.textContent = `${s.alpaca_orders_routed || 0} routed to Alpaca · ${s.protected_events_count || 0} protected`;
   const elS = document.getElementById("alpTotalSaved");
   if (elS) {
     const val = Number(s.total_capital_saved_usd || 0);
     elS.textContent = `${val >= 0 ? "+" : ""}$${val.toFixed(2)}`;
   }
   const elV = document.getElementById("alpAvgVolPres");
-  if (elV) elV.textContent = `Vol. preservado bróker: ${s.avg_broker_volume_preserved_pct || 100}%`;
+  if (elV) elV.textContent = `Broker vol. retained: ${s.avg_broker_volume_preserved_pct || 100}%`;
 }
 
 async function loadShadowOrders() {
@@ -2373,21 +2714,21 @@ function renderShadowOrders(orders, summary) {
   const wrap = document.getElementById("shadowOrdersTableWrap");
   if (!wrap) return;
   if (!orders.length) {
-    wrap.innerHTML = `<p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba o inicia una cesta diaria del Forward Test.</p>`;
+    wrap.innerHTML = `<p class="empty-state">No A/B experiments logged yet. Submit an order above or seed a daily Forward Test basket.</p>`;
     return;
   }
   const zoneBadge = (z) => {
-    if (z === "ZONE_1_SAFE") return `<span class="zone-tag z1">Z1 Sano</span>`;
-    if (z === "ZONE_2_TRAILING_FLOOR") return `<span class="zone-tag z2">Z2 Suelo</span>`;
-    if (z === "ZONE_3_METRIC_TRANCHES") return `<span class="zone-tag z3">Z3 Tramos</span>`;
-    return `<span class="zone-tag zp">En espera</span>`;
+    if (z === "ZONE_1_SAFE") return `<span class="zone-tag z1">Z1 Safe</span>`;
+    if (z === "ZONE_2_TRAILING_FLOOR") return `<span class="zone-tag z2">Z2 Floor</span>`;
+    if (z === "ZONE_3_METRIC_TRANCHES") return `<span class="zone-tag z3">Z3 Tranches</span>`;
+    return `<span class="zone-tag zp">Watching</span>`;
   };
   wrap.innerHTML = `
     <table class="orders-table">
       <thead>
         <tr>
-          <th>ID / Sesión</th><th>Activo</th><th>Límite / Mercado</th><th>Zona / Modo</th><th>Estado y Tramos (30/35/35)</th>
-          <th>Alpaca OMS</th><th>Tox / Spread</th><th>Ahorro A/B ($)</th><th>Vol. Bróker</th><th></th>
+          <th>ID / Session</th><th>Asset</th><th>Limit / Spot</th><th>Zone / Mode</th><th>Status &amp; Tranches (30/35/35)</th>
+          <th>Alpaca OMS</th><th>Tox / Spread</th><th>A/B Savings ($)</th><th>Broker Vol.</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -2457,10 +2798,10 @@ function renderForwardTestStatus(data) {
 
   if (pill && btn) {
     const active = Boolean(cfg.enabled && data.autopilot_running);
-    pill.textContent = active ? "AUTOPILOT ACTIVO" : "AUTOPILOT EN PAUSA";
+    pill.textContent = active ? "AUTOPILOT ACTIVE" : "AUTOPILOT PAUSED";
     pill.className = active ? "pill pill-green" : "pill pill-slate";
     btn.dataset.enabled = active ? "1" : "0";
-    btn.textContent = active ? "Pausar Autopilot" : "Activar Autopilot";
+    btn.textContent = active ? "Pause Autopilot" : "Enable Autopilot";
   }
 
   if (document.getElementById("fwdNotional") && document.activeElement?.id !== "fwdNotional") {
@@ -2487,30 +2828,30 @@ function renderForwardTestStatus(data) {
   const elPoll = document.getElementById("fwdLastPollLbl");
   if (elPoll) {
     elPoll.textContent = cfg.last_poll_at
-      ? `Última eval.: ${new Date(cfg.last_poll_at * 1000).toLocaleTimeString()} (${data.cycles_completed || 0} ciclos)`
-      : "Sin evaluaciones automáticas aún";
+      ? `Last poll: ${new Date(cfg.last_poll_at * 1000).toLocaleTimeString()} (${data.cycles_completed || 0} cycles)`
+      : "No automated polls yet";
   }
   const z = s.zone_breakdown || {};
   const elZ = document.getElementById("fwdZonesBreakdown");
   if (elZ) elZ.textContent = `Z1: ${z.zone_1_safe || 0} · Z2: ${z.zone_2_trailing || 0} · Z3: ${z.zone_3_tranches || 0}`;
   const elT = document.getElementById("fwdTouchedLbl");
-  if (elT) elT.textContent = `${s.touched_count || 0} toques reales · ${s.monitoring_count || 0} vigilando`;
+  if (elT) elT.textContent = `${s.touched_count || 0} live touches · ${s.monitoring_count || 0} watching`;
   const elTr = document.getElementById("fwdTranchesTotal");
   if (elTr) elTr.textContent = String(s.tranches_executed_total || 0);
   const elSp = document.getElementById("fwdAvgSpreadLbl");
-  if (elSp) elSp.textContent = s.avg_spread_bps != null ? `Spread medio real: ${s.avg_spread_bps} bps` : "Spread medio real: pendiente de toque";
+  if (elSp) elSp.textContent = s.avg_spread_bps != null ? `Avg live spread: ${s.avg_spread_bps} bps` : "Avg live spread: awaiting touch";
   const elSv = document.getElementById("fwdNetSaved");
   if (elSv) {
     const val = Number(s.total_capital_saved_usd || 0);
     elSv.textContent = `${val >= 0 ? "+" : ""}$${val.toFixed(2)}`;
   }
   const elVp = document.getElementById("fwdVolPreservedLbl");
-  if (elVp) elVp.textContent = `Vol. bróker preservado: ${s.avg_broker_volume_preserved_pct || 100}% · ${s.alpaca_orders_routed || 0} órdenes Alpaca`;
+  if (elVp) elVp.textContent = `Broker vol. retained: ${s.avg_broker_volume_preserved_pct || 100}% · ${s.alpaca_orders_routed || 0} Alpaca orders`;
 
   if (msgEl) {
-    const mktStr = clk.is_open ? "NYSE/NASDAQ ABIERTO" : "NYSE/NASDAQ CERRADO";
-    const errStr = data.last_error ? ` · Aviso: ${data.last_error}` : "";
-    msgEl.textContent = `Reloj Alpaca: ${mktStr} · Última siembra diaria: ${cfg.last_seed_date || "ninguna"} · Modo ${cfg.protection_mode || "ADAPTIVE_AUTO"}${errStr}.`;
+    const mktStr = clk.is_open ? "NYSE/NASDAQ OPEN" : "NYSE/NASDAQ CLOSED";
+    const errStr = data.last_error ? ` · Notice: ${data.last_error}` : "";
+    msgEl.textContent = `Alpaca Clock: ${mktStr} · Last daily seed: ${cfg.last_seed_date || "none"} · Mode ${cfg.protection_mode || "ADAPTIVE_AUTO"}${errStr}.`;
   }
 
   const sessWrap = document.getElementById("fwdSessionsTableWrap");
@@ -2522,7 +2863,7 @@ function renderForwardTestStatus(data) {
       sessWrap.innerHTML = `
         <table class="orders-table">
           <thead>
-            <tr><th>Sesión</th><th>Fecha UTC</th><th>Modo</th><th>Descuento / Nocional</th><th>Órdenes Creadas</th><th>Resumen</th></tr>
+            <tr><th>Session</th><th>UTC Date</th><th>Mode</th><th>Discount / Notional</th><th>Orders Seeded</th><th>Notes</th></tr>
           </thead>
           <tbody>
             ${sessions.slice(0, 8).map((ss) => `
@@ -2549,7 +2890,7 @@ async function loadLatestBenchmark() {
       renderBenchmarkSummary(data.summary);
     } else {
       document.getElementById("benchmarkStatusMsg").textContent =
-        "Aún no hay ningún estudio guardado. Pulsa 'Ejecutar Benchmark Real' para descargar 2 años de datos reales de 20 acciones y calcular las métricas.";
+        "No study stored yet. Click 'Run Historical Benchmark' to evaluate 2 years of live bars across 20 US equities.";
     }
   } catch (e) {}
 }
@@ -2558,40 +2899,40 @@ function renderBenchmarkSummary(s) {
   if (!s) return;
   document.getElementById("benchmarkResultsWrap").classList.remove("hidden");
   document.getElementById("benchmarkStatusMsg").textContent =
-    `Run ${s.run_id} · Generado ${s.generated_at_utc} (${s.elapsed_seconds}s) · ${s.universe_size} acciones reales (${s.period}) · Nocional $${Number(s.notional_per_order_usd).toLocaleString("en-US")}/orden.`;
+    `Run ${s.run_id} · Generated ${s.generated_at_utc} (${s.elapsed_seconds}s) · ${s.universe_size} US equities (${s.period}) · Notional $${Number(s.notional_per_order_usd).toLocaleString("en-US")}/order.`;
 
   const g = s.headline_gains || {};
-  document.getElementById("bmkTotalOrders").textContent = `${s.total_orders_tested.toLocaleString("en-US")} órdenes`;
-  document.getElementById("bmkTouchesLbl").textContent = `${s.total_touches} toques reales · ${s.toxic_events_detected} eventos tóxicos (${s.toxic_event_rate_pct}%)`;
+  document.getElementById("bmkTotalOrders").textContent = `${s.total_orders_tested.toLocaleString("en-US")} orders`;
+  document.getElementById("bmkTouchesLbl").textContent = `${s.total_touches} real touches · ${s.toxic_events_detected} toxic events (${s.toxic_event_rate_pct}%)`;
 
   const bestProSaved = Math.max(g.total_saved_tranches_usd || 0, g.total_saved_trail_usd || 0);
   document.getElementById("bmkSavedPro").textContent = `${bestProSaved >= 0 ? "+" : ""}$${bestProSaved.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
-  document.getElementById("bmkSavedInv").textContent = `Tramos: ${g.total_saved_tranches_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_tranches_usd)} · Suelo: ${g.total_saved_trail_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_trail_usd)} · Invalidar: ${g.total_saved_invalidate_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_invalidate_usd)}`;
+  document.getElementById("bmkSavedInv").textContent = `Tranches: ${g.total_saved_tranches_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_tranches_usd)} · Floor: ${g.total_saved_trail_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_trail_usd)} · Invalidate: ${g.total_saved_invalidate_usd >= 0 ? "+" : ""}$${Math.round(g.total_saved_invalidate_usd)}`;
 
   const bestAlpha = Math.max(g.tranche_alpha_20d_toxic_pct || 0, g.trail_alpha_20d_toxic_pct || 0);
   document.getElementById("bmkAlpha20d").textContent = `${bestAlpha >= 0 ? "+" : ""}${bestAlpha.toFixed(2)}%`;
-  document.getElementById("bmkDdRed").textContent = `Mejora Max Drawdown: Tramos ${g.dd_reduction_tranches_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_tranches_toxic_pct}% · Suelo ${g.dd_reduction_trail_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_trail_toxic_pct}%`;
+  document.getElementById("bmkDdRed").textContent = `Max Drawdown lift: Tranches ${g.dd_reduction_tranches_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_tranches_toxic_pct}% · Floor ${g.dd_reduction_trail_toxic_pct >= 0 ? "+" : ""}${g.dd_reduction_trail_toxic_pct}%`;
 
   document.getElementById("bmkVolPres").textContent = `${g.broker_volume_preserved_tranches_pct}% / ${g.broker_volume_preserved_trail_pct}%`;
-  document.getElementById("bmkPrecision").textContent = `Precisión caída tóxica: ${s.toxic_detection_precision_pct}% (Falsos pos.: ${s.false_positive_rate_pct}%)`;
+  document.getElementById("bmkPrecision").textContent = `Toxic detection precision: ${s.toxic_detection_precision_pct}% (False pos.: ${s.false_positive_rate_pct}%)`;
 
   const buildCompTable = (comp) => {
     const rows = [
-      ["Limit Estándar (Ciega)", comp.standard],
-      ["ShieldOrder · Tramos Adaptativos", comp.smart_tranches],
-      ["ShieldOrder · Suelo Dinámico", comp.trailing_floor],
-      ["ShieldOrder · Invalidar Orden", comp.invalidate],
+      ["Standard Limit (Blind)", comp.standard],
+      ["ShieldOrder · Metric Tranches", comp.smart_tranches],
+      ["ShieldOrder · Trailing Floor", comp.trailing_floor],
+      ["ShieldOrder · Invalidate Order", comp.invalidate],
     ];
     return `
       <table class="orders-table">
         <thead>
-          <tr><th>Estrategia</th><th>Ret. 10d</th><th>Ret. 20d</th><th>Max DD</th><th>Sharpe</th><th>Ahorro ($)</th><th>Vol. Bróker</th></tr>
+          <tr><th>Strategy</th><th>10D Ret</th><th>20D Ret</th><th>Max DD</th><th>Sharpe</th><th>Savings ($)</th><th>Broker Vol.</th></tr>
         </thead>
         <tbody>
           ${rows
             .map(
               ([name, m], idx) => `
-            <tr style="${idx === 1 || idx === 2 ? "background:#f0fdf4;" : ""}">
+            <tr style="${idx === 1 || idx === 2 ? "background:#edf7f0;" : ""}">
               <td><strong>${name}</strong></td>
               <td>${m.avg_ret_10d_pct >= 0 ? "+" : ""}${m.avg_ret_10d_pct}%</td>
               <td><strong>${m.avg_ret_20d_pct >= 0 ? "+" : ""}${m.avg_ret_20d_pct}%</strong></td>
@@ -2614,8 +2955,8 @@ function renderBenchmarkSummary(s) {
     <table class="orders-table">
       <thead>
         <tr>
-          <th>Fecha</th><th>Ticker</th><th>Sector</th><th>Limit / Fill Std</th><th>Fill Tramos / Suelo</th>
-          <th>Toxicidad</th><th>Max DD Std</th><th>Ahorro Tramos</th><th>Ahorro Suelo</th><th>Ahorro Invalidar</th>
+          <th>Date</th><th>Ticker</th><th>Sector</th><th>Limit / Blind Fill</th><th>Tranches / Floor Fill</th>
+          <th>Toxicity</th><th>Blind Max DD</th><th>Tranches Saved</th><th>Floor Saved</th><th>Invalidate Saved</th>
         </tr>
       </thead>
       <tbody>
@@ -2638,4 +2979,414 @@ function renderBenchmarkSummary(s) {
           .join("")}
       </tbody>
     </table>`;
+}
+
+
+// ============================================================
+// GRÁFICAS INSTITUCIONALES DEL POP-UP PRE-TRADE (CONO MONTE CARLO + CVaR 5%)
+// ============================================================
+function renderPreTradeInstitutionalCharts(imp, bands) {
+  if (!imp) return;
+  const b = imp.before;
+  const adj = (bands && bands.adjusted_after) ? bands.adjusted_after : imp.after;
+  const nav = Math.max(1000, Number(b.total_nav_usd || 100000));
+  const retAfter = Number(adj.expected_return_pct || b.expected_return_pct || 9.5);
+  const retBase = Number(b.expected_return_pct || 9.0);
+  const volAfter = Number(adj.volatility_pct || b.volatility_pct || 15.0);
+  const shieldIdx = bands && bands.shield_protection_index !== undefined ? bands.shield_protection_index : computeShieldProtectionIndex();
+  const maxDdPct = imp.profile_used && imp.profile_used.max_drawdown_tolerance_pct ? Number(imp.profile_used.max_drawdown_tolerance_pct) : 15.0;
+
+  // 1. Cono Monte Carlo 12M (P5-P95 y P15-P85)
+  const coneSvg = document.getElementById("ptMonteCarloConeSvg");
+  if (coneSvg) {
+    const W = 430, H = 165, pL = 48, pR = 14, pT = 14, pB = 24;
+    const steps = 12;
+    const xOf = (i) => pL + (i / steps) * (W - pL - pR);
+    const sdScale = (volAfter / 100.0) * (1.12 - 0.25 * shieldIdx);
+
+    const p95 = [], p85 = [], p50 = [], p15 = [], p05 = [], basePts = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const muA = nav * (1 + (retAfter / 100.0) * t);
+      const muB = nav * (1 + (retBase / 100.0) * t);
+      const sd = nav * sdScale * Math.sqrt(t);
+      p95.push(muA + sd * 1.45);
+      p85.push(muA + sd * 0.85);
+      p50.push(muA);
+      p15.push(Math.max(nav * 0.6, muA - sd * 0.85));
+      p05.push(Math.max(nav * 0.55, muA - sd * 1.35));
+      basePts.push(muB);
+    }
+    const ddFloor = nav * (1 - maxDdPct / 100.0);
+    const minY = Math.min(...p05, ddFloor) * 0.97;
+    const maxY = Math.max(...p95) * 1.02;
+    const yOf = (v) => pT + ((maxY - v) / Math.max(1, maxY - minY)) * (H - pT - pB);
+
+    const poly = (hi, lo) =>
+      hi.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`)
+        .concat(lo.slice().reverse().map((v, ri) => `${xOf(lo.length - 1 - ri).toFixed(1)},${yOf(v).toFixed(1)}`))
+        .join(" ");
+    const path = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+    const fmtK = (v) => `$${(v / 1000).toFixed(0)}k`;
+
+    let html = "";
+    [minY + (maxY - minY) * 0.15, (minY + maxY) / 2, maxY - (maxY - minY) * 0.1].forEach((tv) => {
+      const y = yOf(tv).toFixed(1);
+      html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
+      html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">${fmtK(tv)}</text>`;
+    });
+
+    const ddY = yOf(ddFloor).toFixed(1);
+    html += `<line x1="${pL}" y1="${ddY}" x2="${W - pR}" y2="${ddY}" stroke="#b91c1c" stroke-width="1" stroke-dasharray="3 3"/>`;
+    html += `<text x="${W - pR}" y="${(+ddY - 4).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="600" fill="#b91c1c">Drawdown Floor (-${maxDdPct}%)</text>`;
+
+    html += `<polygon points="${poly(p95, p05)}" fill="#111110" fill-opacity="0.06"/>`;
+    html += `<polygon points="${poly(p85, p15)}" fill="#0f766e" fill-opacity="0.15"/>`;
+    html += `<path d="${path(basePts)}" fill="none" stroke="#a8a29e" stroke-width="1.3" stroke-dasharray="4 3"/>`;
+    html += `<path d="${path(p50)}" fill="none" stroke="#111110" stroke-width="2"/>`;
+    html += `<circle cx="${xOf(steps).toFixed(1)}" cy="${yOf(p50[steps]).toFixed(1)}" r="3.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>`;
+
+    ["Today", "3M", "6M", "9M", "12M"].forEach((lbl, idx) => {
+      html += `<text x="${xOf(idx * 3).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#726f67">${lbl}</text>`;
+    });
+    coneSvg.innerHTML = html;
+
+    const pill = document.getElementById("ptConePill");
+    if (pill) pill.textContent = `P50 ${fmtK(p50[steps])} (+${retAfter.toFixed(1)}%)`;
+  }
+
+  // 2. Distribución de Cola CVaR 5% (Limit ciega vs ShieldOrder)
+  const cvarSvg = document.getElementById("ptCvarDensitySvg");
+  if (cvarSvg) {
+    const W = 340, H = 165, pL = 18, pR = 14, pT = 16, pB = 24;
+    const ptsBlind = [], ptsShield = [];
+    const clipBoost = Math.max(0.15, Math.min(1.0, shieldIdx));
+    for (let i = 0; i <= 40; i++) {
+      const xVal = -38 + (i / 40) * 62;
+      const x = pL + (i / 40) * (W - pL - pR);
+      const bY = Math.exp(-Math.pow((xVal + 1.4) / 9.5, 2)) * 0.78 + Math.exp(-Math.pow((xVal + 21) / 6.2, 2)) * 0.31;
+      const sY = Math.exp(-Math.pow((xVal - (1.8 + clipBoost * 0.8)) / 8.0, 2)) * 0.92 + Math.exp(-Math.pow((xVal + 14) / 4.8, 2)) * (0.22 - clipBoost * 0.14);
+      ptsBlind.push([x, H - pB - bY * (H - pT - pB)]);
+      ptsShield.push([x, H - pB - sY * (H - pT - pB)]);
+    }
+    const area = (pts) => `M${pts[0][0].toFixed(1)},${H - pB} ` + pts.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ") + ` L${pts[pts.length - 1][0].toFixed(1)},${H - pB} Z`;
+    const stroke = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+
+    const blindTail = -28.9;
+    const shieldTail = Number((-28.9 + 7.4 * clipBoost).toFixed(1));
+    const gainPp = Number((shieldTail - blindTail).toFixed(1));
+    const cvarBlindX = pL + ((blindTail + 38) / 62) * (W - pL - pR);
+    const cvarShieldX = pL + ((shieldTail + 38) / 62) * (W - pL - pR);
+
+    let html = `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="#e7e4dc" stroke-width="1"/>`;
+    html += `<path d="${area(ptsBlind)}" fill="#b91c1c" fill-opacity="0.10"/>`;
+    html += `<path d="${stroke(ptsBlind)}" fill="none" stroke="#b91c1c" stroke-width="1.35" stroke-dasharray="3 3"/>`;
+    html += `<path d="${area(ptsShield)}" fill="#0f766e" fill-opacity="0.18"/>`;
+    html += `<path d="${stroke(ptsShield)}" fill="none" stroke="#0f766e" stroke-width="2"/>`;
+    html += `<line x1="${cvarBlindX.toFixed(1)}" y1="${pT + 14}" x2="${cvarBlindX.toFixed(1)}" y2="${H - pB}" stroke="#b91c1c" stroke-width="1"/>`;
+    html += `<line x1="${cvarShieldX.toFixed(1)}" y1="${pT + 6}" x2="${cvarShieldX.toFixed(1)}" y2="${H - pB}" stroke="#0f766e" stroke-width="1.3"/>`;
+    html += `<text x="${(cvarBlindX - 4).toFixed(1)}" y="${pT + 22}" text-anchor="end" fill="#b91c1c" font-size="8.5" font-family="JetBrains Mono,monospace">${blindTail}%</text>`;
+    html += `<text x="${(cvarShieldX + 5).toFixed(1)}" y="${pT + 11}" text-anchor="start" fill="#0f766e" font-size="8.5" font-weight="600" font-family="JetBrains Mono,monospace">${shieldTail}% Shield</text>`;
+    [
+      [-30, "-30%"],
+      [-15, "-15%"],
+      [0, "0%"],
+      [15, "+15%"],
+    ].forEach(([val, lbl]) => {
+      const x = pL + ((val + 38) / 62) * (W - pL - pR);
+      html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="#726f67" font-family="JetBrains Mono,monospace">${lbl}</text>`;
+    });
+    cvarSvg.innerHTML = html;
+
+    const cPill = document.getElementById("ptCvarPill");
+    if (cPill) cPill.textContent = `+${gainPp.toFixed(1)} pp CVaR`;
+  }
+}
+
+// ============================================================
+// PORTFOLIO INTELLIGENCE OS (VELORA BENTO DASHBOARD)
+// ============================================================
+function renderHeroSparkline(svgId, values, color = "rgba(255,255,255,0.72)") {
+  const svg = document.getElementById(svgId);
+  if (!svg || !values.length) return;
+  const W = 64, H = 22;
+  const maxV = Math.max(...values, 1);
+  const bw = 3.2, gap = (W - values.length * bw) / Math.max(1, values.length - 1);
+  svg.innerHTML = values
+    .map((v, i) => {
+      const h = Math.max(3, (v / maxV) * (H - 2));
+      const x = i * (bw + gap);
+      const y = H - h;
+      const op = (0.35 + (i / values.length) * 0.65).toFixed(2);
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="1.6" fill="${color}" fill-opacity="${op}"/>`;
+    })
+    .join("");
+}
+
+function renderVeloraPortfolioDashboard(imp) {
+  if (!imp || !imp.before || !imp.after) return;
+  const b = imp.before;
+  const a = imp.after;
+  const d = imp.deltas || {};
+  const p = imp.profile_used || {};
+  const adv = imp.order_advisor || {};
+
+  const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+
+  // 1. HERO 4 GLASS KPIs + SPARKLINES
+  setTxt("pfHeroNav", `$${Math.round(a.total_nav_usd).toLocaleString("en-US")}`);
+  setTxt("pfHeroCashSub", `Cash ${a.cash_pct}%`);
+  setTxt("pfHeroNavDelta", `${a.positions.length} assets`);
+  renderHeroSparkline("pfSparkNav", [62, 65, 64, 70, 73, 76, 79, 82, 85, 88, 92, 96]);
+
+  setTxt("pfHeroRet", `+${Number(a.expected_return_pct).toFixed(1)}%`);
+  setTxt("pfHeroRetGoal", `Goal ${Number(p.target_annual_return_pct || 11).toFixed(1)}%`);
+  const dRet = Number(d.expected_return_delta_pct || 0);
+  const retBadge = document.getElementById("pfHeroRetDelta");
+  if (retBadge) {
+    retBadge.textContent = `${dRet >= 0 ? "+" : ""}${dRet.toFixed(2)}%`;
+    retBadge.className = `pf-gk-badge ${dRet >= 0 ? "positive" : "warning"}`;
+  }
+  renderHeroSparkline("pfSparkRet", [48, 52, 55, 58, 63, 66, 70, 74, 78, 83, 89, 95], "#86efac");
+
+  const maxVol = Number(p.max_portfolio_volatility_pct || 18.5);
+  setTxt("pfHeroVol", `${Number(a.volatility_pct).toFixed(1)}%`);
+  setTxt("pfHeroVolCap", `Cap ${maxVol.toFixed(1)}%`);
+  const dVol = Number(d.volatility_delta_pct || 0);
+  const volBadge = document.getElementById("pfHeroVolDelta");
+  if (volBadge) {
+    volBadge.textContent = `${dVol >= 0 ? "+" : ""}${dVol.toFixed(2)}%`;
+    volBadge.className = `pf-gk-badge ${a.volatility_pct <= maxVol ? "positive" : "warning"}`;
+  }
+  renderHeroSparkline("pfSparkVol", [68, 72, 66, 63, 70, 74, 69, 65, 62, 67, 64, Math.min(98, a.volatility_pct * 4)], "#99f6e4");
+
+  setTxt("pfHeroFit", `${imp.fit_score}/100`);
+  setTxt("pfHeroBetaSub", `Beta ${Number(a.beta).toFixed(2)}`);
+  const warnCount = (imp.warnings || []).length;
+  const alBadge = document.getElementById("pfHeroAlertsBadge");
+  if (alBadge) {
+    alBadge.textContent = warnCount === 0 ? "No alerts" : `${warnCount} alert${warnCount > 1 ? "s" : ""}`;
+    alBadge.className = `pf-gk-badge ${warnCount === 0 ? "positive" : "warning"}`;
+  }
+  renderHeroSparkline("pfSparkFit", [70, 74, 76, 80, 78, 84, 86, 88, 90, 91, 93, imp.fit_score], "#fde68a");
+
+  // 2. BENTO CARD 1: LOLLIPOP PROJECTION CHART
+  renderVeloraLollipopChart(imp, state.portfolioChartMonths || 12);
+
+  // 3. BENTO CARD 2: SEGMENTED 28-TICK RADIAL RISK GAUGE
+  renderVeloraRadialGauge(imp);
+
+  // 4. BENTO CARD 3: DARK ATMOSPHERIC SHIELDORDER ADVISOR CARD
+  const shieldIdx = computeShieldProtectionIndex();
+  const shieldPct = Math.round(Math.max(15, Math.min(99, shieldIdx * 100)));
+  setTxt("pfDarkOptQty", adv.recommended_qty !== undefined ? `${adv.recommended_qty} sh` : "--");
+  setTxt("pfDarkMode", adv.recommended_mode_label ? adv.recommended_mode_label.split(" ")[0] + " " + (adv.recommended_mode_label.split(" ")[1] || "") : "Adaptive 3Z");
+  setTxt("pfDarkShieldPct", `${shieldPct}%`);
+  const sf = document.getElementById("pfDarkShieldFill");
+  if (sf) sf.style.width = `${shieldPct}%`;
+  setTxt("pfDarkSharpeVal", `${Number(a.sharpe_ratio).toFixed(2)} Sharpe`);
+  const shf = document.getElementById("pfDarkSharpeFill");
+  if (shf) shf.style.width = `${Math.min(100, Math.max(20, a.sharpe_ratio * 78))}%`;
+  setTxt("pfDarkCalloutTitle", adv.archetype_title || imp.fit_label);
+  setTxt("pfDarkCalloutSub", `${imp.symbol} · Suggested limit $${Number(adv.recommended_limit_price || imp.limit_price).toFixed(2)} · ${adv.recommended_tif || "GTC"}`);
+
+  // 5. BENTO CARD 4: SEGMENTED COMPOSITION BAR & RISK PILLARS
+  const investedUsd = Math.max(0, a.total_nav_usd - a.cash_usd);
+  setTxt("pfCompEquityVal", `$${Math.round(investedUsd).toLocaleString("en-US")}`);
+  const targetPos = a.positions.find((pos) => pos.symbol === imp.symbol);
+  const targetW = targetPos ? targetPos.weight_pct : 0;
+  const cashW = Math.max(0, Number(a.cash_pct || 0));
+  const coreW = Math.max(0, Number((100 - targetW - cashW).toFixed(1)));
+
+  const segBar = document.getElementById("pfSegmentedBar");
+  if (segBar) {
+    segBar.innerHTML = `
+      <div class="pf-seg-chunk" style="width:${Math.max(4, coreW)}%;background:#0f766e;" title="Core Equity ${coreW}%"></div>
+      <div class="pf-seg-chunk" style="width:${Math.max(4, targetW)}%;background:#8b7cf6;" title="${imp.symbol} ${targetW.toFixed(1)}%"></div>
+      <div class="pf-seg-chunk" style="width:${Math.max(4, cashW)}%;background:#e59a3c;" title="Cash ${cashW.toFixed(1)}%"></div>`;
+  }
+  const compLeg = document.getElementById("pfCompLegendGrid");
+  if (compLeg) {
+    compLeg.innerHTML = `
+      <div class="pf-cp-item"><span><i class="dot-teal"></i>Core Equity</span><strong>${coreW.toFixed(1)}%</strong></div>
+      <div class="pf-cp-item"><span><i class="dot-violet"></i>${imp.symbol}</span><strong>${targetW.toFixed(1)}%</strong></div>
+      <div class="pf-cp-item"><span><i class="dot-amber"></i>Cash</span><strong>${cashW.toFixed(1)}%</strong></div>`;
+  }
+  setTxt("pfMiniBeta", Number(a.beta).toFixed(2));
+  setTxt("pfMiniVar", `-$${Math.round(a.var_95_monthly_usd).toLocaleString("en-US")}`);
+  setTxt("pfMiniEffN", `${a.effective_n}`);
+
+  // 6. BENTO CARD 5: TOP HOLDINGS SUMMARY
+  setTxt("pfCountAssets", String(a.positions.length));
+  setTxt("pfPctCash", `${Number(a.cash_pct).toFixed(1)}%`);
+  setTxt("pfStress10", `${a.stress_mkt_minus10_pct}%`);
+  const topList = document.getElementById("pfTopHoldingsList");
+  if (topList) {
+    topList.innerHTML = a.positions
+      .slice(0, 4)
+      .map((pos) => {
+        const isT = pos.symbol === imp.symbol;
+        const maxSingle = Number(p.max_single_position_pct || 15);
+        const over = pos.weight_pct > maxSingle;
+        return `
+          <div class="pf-th-row">
+            <div class="pf-th-left">
+              <span class="pf-th-avatar ${isT ? "target" : ""}">${pos.symbol.slice(0, 4)}</span>
+              <div>
+                <strong>${pos.symbol} ${isT ? "· Order" : ""}</strong>
+                <small>${pos.sector} · β ${Number(pos.beta).toFixed(2)}</small>
+              </div>
+            </div>
+            <div class="pf-th-right">
+              <span class="pill ${over ? "pill-red" : isT ? "pill-green" : "pill-slate"}">${pos.weight_pct.toFixed(1)}%</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  // 7. BENTO CARD 6: PAIRED ROUNDED PILL BAR SECTOR FLOW
+  renderVeloraSectorPairedChart(imp);
+}
+
+function renderVeloraLollipopChart(imp, months = 12) {
+  const svg = document.getElementById("pfLollipopSvg");
+  if (!svg || !imp) return;
+  const nav = Math.max(1000, Number(imp.after.total_nav_usd || 100000));
+  const rAnn = Number(imp.after.expected_return_pct || 10) / 100.0;
+  const rBase = Number(imp.before.expected_return_pct || 9.5) / 100.0;
+  const nPts = 10;
+  const pts = [];
+  for (let i = 1; i <= nPts; i++) {
+    const frac = (i / nPts) * (months / 12.0);
+    const wave = Math.sin(i * 0.85) * 0.012;
+    const val = nav * (1 + rAnn * frac + wave);
+    const base = nav * (1 + rBase * frac);
+    const tone = i >= 7 ? "#0f766e" : i >= 4 ? "#8b7cf6" : "#e59a3c";
+    const mLbl = `M${Math.max(1, Math.round((i / nPts) * months))}`;
+    pts.push({ label: mLbl, val, base, tone });
+  }
+
+  const endVal = pts[pts.length - 1].val;
+  const pctGain = ((endVal / nav - 1) * 100).toFixed(1);
+  const hl = document.getElementById("pfLollipopHeadline");
+  if (hl) hl.textContent = `$${Math.round(endVal).toLocaleString("en-US")}`;
+  const dp = document.getElementById("pfLollipopDeltaPill");
+  if (dp) dp.textContent = `+${pctGain}% over ${months}M`;
+
+  const W = 460, H = 175, pL = 42, pR = 16, pT = 32, pB = 24;
+  const minV = Math.min(...pts.map((x) => x.val), nav) * 0.96;
+  const maxV = Math.max(...pts.map((x) => x.val)) * 1.03;
+  const xAt = (i) => pL + (i / (nPts - 1)) * (W - pL - pR);
+  const yAt = (v) => pT + ((maxV - v) / Math.max(1, maxV - minV)) * (H - pT - pB);
+
+  let peakIdx = 0;
+  pts.forEach((p, idx) => { if (p.val > pts[peakIdx].val) peakIdx = idx; });
+
+  let html = "";
+  [minV + (maxV - minV) * 0.2, (minV + maxV) / 2, maxV - (maxV - minV) * 0.1].forEach((tv) => {
+    const y = yAt(tv).toFixed(1);
+    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
+    html += `<text x="${pL - 7}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">$${Math.round(tv / 1000)}k</text>`;
+  });
+
+  pts.forEach((p, i) => {
+    const x = xAt(i), y = yAt(p.val);
+    const isPeak = i === peakIdx;
+    html += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${H - pB}" stroke="${p.tone}" stroke-width="${isPeak ? 2.8 : 2}" stroke-opacity="${isPeak ? 0.95 : 0.45}" stroke-linecap="round"/>`;
+    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? 5.2 : 3.8}" fill="${p.tone}" stroke="#ffffff" stroke-width="1.8"><title>${p.label}: $${Math.round(p.val).toLocaleString("en-US")}</title></circle>`;
+    html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="9" fill="${isPeak ? "#111110" : "#8b877d"}" font-weight="${isPeak ? "700" : "500"}">${p.label}</text>`;
+  });
+
+  const px = Math.min(W - 115, Math.max(pL + 50, xAt(peakIdx)));
+  const py = Math.max(16, yAt(pts[peakIdx].val) - 18);
+  html += `<rect x="${(px - 56).toFixed(1)}" y="${(py - 12).toFixed(1)}" width="112" height="20" rx="10" fill="#102329"/>`;
+  html += `<text x="${px.toFixed(1)}" y="${(py + 1.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff" font-family="JetBrains Mono,monospace">$${Math.round(pts[peakIdx].val).toLocaleString("en-US")} Peak</text>`;
+  svg.innerHTML = html;
+}
+
+function renderVeloraRadialGauge(imp) {
+  const svg = document.getElementById("pfRadialGaugeSvg");
+  if (!svg || !imp) return;
+  const maxVol = Number((imp.profile_used && imp.profile_used.max_portfolio_volatility_pct) || 18.5);
+  const curVol = Number(imp.before.volatility_pct || 14.5);
+  const afterVol = Number(imp.after.volatility_pct || 15.0);
+  const ratio = Math.min(1.15, Math.max(0.05, afterVol / Math.max(1, maxVol)));
+  const pct = Math.round(ratio * 100);
+  const headroom = Number((maxVol - afterVol).toFixed(1));
+
+  const ticks = 28;
+  const cx = 130, cy = 128, rIn = 76, rOut = 96;
+  const activeTicks = Math.min(ticks, Math.round(Math.min(1, ratio) * ticks));
+  const activeCol = ratio > 1.0 ? "#b91c1c" : ratio > 0.85 ? "#d97706" : "#0f766e";
+
+  let html = "";
+  for (let i = 0; i < ticks; i++) {
+    const a = Math.PI + (i / (ticks - 1)) * Math.PI;
+    const x1 = cx + Math.cos(a) * rIn;
+    const y1 = cy + Math.sin(a) * rIn;
+    const x2 = cx + Math.cos(a) * rOut;
+    const y2 = cy + Math.sin(a) * rOut;
+    const isOn = i < activeTicks;
+    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isOn ? activeCol : "#e7e4dc"}" stroke-width="5.2" stroke-linecap="round"/>`;
+  }
+  html += `<text x="${cx}" y="${cy - 22}" text-anchor="middle" font-size="30" font-weight="600" fill="#111110" font-family="JetBrains Mono,monospace">${pct}%</text>`;
+  html += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" fill="#726f67">of volatility cap</text>`;
+  svg.innerHTML = html;
+
+  const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  setTxt("pfGaugeCur", `${curVol.toFixed(1)}%`);
+  setTxt("pfGaugeAfter", `${afterVol.toFixed(1)}%`);
+  setTxt("pfGaugeHeadroom", `${headroom >= 0 ? "+" : ""}${headroom.toFixed(1)}%`);
+  setTxt("pfGaugeSubtitle", `Total volatility budget: ${maxVol.toFixed(1)}%`);
+  const badge = document.getElementById("pfGaugeToneBadge");
+  if (badge) {
+    badge.textContent = ratio > 1 ? "Over Cap" : ratio > 0.85 ? "Near Limit" : "Controlled";
+    badge.className = `pf-delta-pill ${ratio > 1 ? "danger" : ratio > 0.85 ? "amber" : "positive"}`;
+  }
+}
+
+function renderVeloraSectorPairedChart(imp) {
+  const svg = document.getElementById("pfSectorPairedSvg");
+  if (!svg || !imp || !imp.sector_comparison) return;
+  const items = imp.sector_comparison.slice(0, 5);
+  if (!items.length) return;
+
+  const W = 380, H = 185, pL = 32, pR = 14, pT = 32, pB = 26;
+  const maxPct = Math.max(35, ...items.map((s) => Math.max(s.before_pct, s.after_pct))) * 1.12;
+  const slotW = (W - pL - pR) / items.length;
+  const yOf = (v) => pT + ((maxPct - v) / maxPct) * (H - pT - pB);
+
+  let html = "";
+  [0, Math.round(maxPct / 2), Math.round(maxPct * 0.9)].forEach((tv) => {
+    const y = yOf(tv).toFixed(1);
+    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
+    html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#8b877d" font-family="JetBrains Mono,monospace">${tv}%</text>`;
+  });
+
+  items.forEach((s, i) => {
+    const cx = pL + i * slotW + slotW / 2;
+    const bw = 13;
+    const hB = Math.max(4, H - pB - yOf(s.before_pct));
+    const hA = Math.max(4, H - pB - yOf(s.after_pct));
+    const colB = s.is_target_sector ? "#0f766e" : "#cfe4e1";
+    const colA = s.is_target_sector ? "#8b7cf6" : "#e3dffb";
+
+    html += `<rect x="${(cx - bw - 2).toFixed(1)}" y="${(H - pB - hB).toFixed(1)}" width="${bw}" height="${hB.toFixed(1)}" rx="6.5" fill="${colB}"><title>${s.sector} Current: ${s.before_pct}%</title></rect>`;
+    html += `<rect x="${(cx + 2).toFixed(1)}" y="${(H - pB - hA).toFixed(1)}" width="${bw}" height="${hA.toFixed(1)}" rx="6.5" fill="${colA}"><title>${s.sector} Post-Order: ${s.after_pct}%</title></rect>`;
+
+    const shortSec = s.sector.length > 9 ? s.sector.slice(0, 8) + "." : s.sector;
+    html += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="${s.is_target_sector ? "#111110" : "#8b877d"}" font-weight="${s.is_target_sector ? "700" : "500"}">${shortSec}</text>`;
+
+    if (s.is_target_sector) {
+      const topY = Math.max(16, Math.min(H - pB - hA, H - pB - hB) - 14);
+      const pillX = Math.min(W - 44, Math.max(pL + 44, cx));
+      html += `<rect x="${(pillX - 38).toFixed(1)}" y="${(topY - 11).toFixed(1)}" width="76" height="19" rx="9.5" fill="#102329"/>`;
+      html += `<text x="${pillX.toFixed(1)}" y="${(topY + 1.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff" font-family="JetBrains Mono,monospace">${s.after_pct.toFixed(1)}%</text>`;
+    }
+  });
+  svg.innerHTML = html;
 }

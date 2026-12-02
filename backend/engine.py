@@ -220,15 +220,15 @@ def compute_asset_realized_stats(candles: List[Candle], interval_minutes: int) -
             beta_emp = round(max(0.35, min(2.40, shrink * raw_beta + (1.0 - shrink) * 1.10)), 2)
 
     if annual_vol_pct < 20.0:
-        vol_tier = "BAJA"
+        vol_tier = "LOW"
     elif annual_vol_pct < 34.0:
-        vol_tier = "MEDIA"
+        vol_tier = "MEDIUM"
     elif annual_vol_pct < 52.0:
-        vol_tier = "ALTA"
+        vol_tier = "HIGH"
     else:
-        vol_tier = "EXTREMA"
+        vol_tier = "EXTREME"
 
-    tail_regime = "Colas pesadas (saltos frecuentes)" if kurtosis > 4.2 else "Distribución moderada"
+    tail_regime = "Fat Tails (frequent jumps)" if kurtosis > 4.2 else "Moderate Distribution"
     sigma_window_pct = round(sigma_bar * math.sqrt(max(2.0, 60.0 / max(1, interval_minutes))) * 100.0, 2)
 
     return {
@@ -843,7 +843,7 @@ def simulate_order_comparison(
         max_high = max(c.high for c in candles) if candles else 0.0
         return {
             "touched": False,
-            "message": f"El precio no llegó a tocar {limit_price:.2f} en este periodo (rango: {min_low:.2f} – {max_high:.2f}). Prueba un precio límite dentro del rango.",
+            "message": f"Price never reached ${limit_price:.2f} in this window (range: ${min_low:.2f} – ${max_high:.2f}). Try a limit price within range.",
             "min_price": round(min_low, 2),
             "max_price": round(max_high, 2),
             "applied_rules": rules.model_dump(),
@@ -935,7 +935,7 @@ def simulate_order_comparison(
             "timestamp": touch_candle.timestamp,
             "price": round(std_fill_price, 2),
             "type": "SMART_FILL",
-            "label": f"Zona 1 · Ejecutada a ${std_fill_price:.2f} (Tox {metrics.total_toxicity_score}/100)",
+            "label": f"Zone 1 · Safe Fill @ ${std_fill_price:.2f} (Tox {metrics.total_toxicity_score}/100)",
         })
     else:
         # Peligro de cola detectado en el toque (Zona 2 o Zona 3)
@@ -963,7 +963,7 @@ def simulate_order_comparison(
                 "timestamp": touch_candle.timestamp,
                 "price": round(std_fill_price, 2),
                 "type": "SMART_CANCEL",
-                "label": f"Bloqueada a ${std_fill_price:.2f} (Tox {metrics.total_toxicity_score}/100)",
+                "label": f"Blocked @ ${std_fill_price:.2f} (Tox {metrics.total_toxicity_score}/100)",
             })
 
         elif effective_mode == "REQUIRE_CONFIRMATION":
@@ -990,18 +990,16 @@ def simulate_order_comparison(
                 "timestamp": touch_candle.timestamp,
                 "price": round(std_fill_price, 2),
                 "type": "SMART_PAUSE",
-                "label": f"Pausada en ${std_fill_price:.2f} -> Alerta Push",
+                "label": f"Paused @ ${std_fill_price:.2f} -> Push Alert",
             })
 
         elif effective_mode == "SMART_TRANCHES":
-            # ZONA 3 / PRO-VOLUMEN #1: Tramos Graduales por Métricas (30% / 35% / 35%) con flex cap +3%
-            # Recalcula toxicidad causalmente al cierre de cada barra posterior (sin look-ahead intrabarra)
-            zone_prefix = "Zona 3 · " if req.protection_mode == "ADAPTIVE_AUTO" else ""
+            zone_prefix = "Zone 3 · " if req.protection_mode == "ADAPTIVE_AUTO" else ""
             events.append({
                 "timestamp": touch_candle.timestamp,
                 "price": round(std_fill_price, 2),
                 "type": "SMART_FREEZE",
-                "label": f"{zone_prefix}Escudo Tramos ${std_fill_price:.2f}",
+                "label": f"{zone_prefix}Tranche Shield ${std_fill_price:.2f}",
             })
             tranche_weights = [0.30, 0.35, 0.35]
             tranche_pcts = [30, 35, 35]
@@ -1142,14 +1140,12 @@ def simulate_order_comparison(
                 }
 
         elif effective_mode == "TRAILING_FLOOR":
-            # ZONA 2 / PRO-VOLUMEN #2: Suelo Dinámico Causal Flex (+1.8% rebote sobre mínimo previo, +3% flex cap)
-            # 100% causal: el nivel trigger de la barra j se fija estrictamente con el extremo de barras < j
-            zone_prefix = "Zona 2 · " if req.protection_mode == "ADAPTIVE_AUTO" else ""
+            zone_prefix = "Zone 2 · " if req.protection_mode == "ADAPTIVE_AUTO" else ""
             events.append({
                 "timestamp": touch_candle.timestamp,
                 "price": round(std_fill_price, 2),
                 "type": "SMART_FREEZE",
-                "label": f"{zone_prefix}Suelo Dinámico armado @ ${std_fill_price:.2f}",
+                "label": f"{zone_prefix}Trailing Floor Armed @ ${std_fill_price:.2f}",
             })
             prev_extreme = touch_candle.high if is_sell else touch_candle.low
             trail_pct = 0.018  # 1.8% rebote desde el mínimo de barras previas (o retroceso en SELL)
@@ -1641,18 +1637,18 @@ def estimate_fill_probability(
     ttf_active = ttf_month if is_gtc else ttf_day
     cond_pass_rate = min(0.99, p_smart_active / max(0.01, p_touch_active)) if req.protection_enabled else 1.0
 
-    # Formatear Expected Time-to-Fill
+    # Format Expected Time-to-Fill
     if already_in_market:
-        ttf_label = "Inmediato (< 5 min)"
+        ttf_label = "Immediate (< 5 min)"
     elif ttf_active is None:
-        ttf_label = "> 30 días" if is_gtc else "> 1 sesión (probar GTC)"
+        ttf_label = "> 30 days" if is_gtc else "> 1 session (try GTC)"
     elif ttf_active < 1.0:
         hrs = max(0.3, round(ttf_active * 6.5, 1))
-        ttf_label = f"~{hrs} horas"
+        ttf_label = f"~{hrs} hrs"
     else:
-        ttf_label = f"~{ttf_active:.1f} días"
+        ttf_label = f"~{ttf_active:.1f} days"
 
-    # 3. Frontera Óptima de Precio Límite (sugerir precio si probabilidad < 62% y fuera de mercado)
+    # 3. Optimal Limit Price Frontier
     optimal_suggestion = None
     if not already_in_market and p_smart_active < 0.62:
         best_cand = None
@@ -1665,7 +1661,6 @@ def estimate_fill_probability(
             gain = cand_pj - p_smart_active
             price_cost_pct = abs((cand_px - req.limit_price) / max(1e-6, req.limit_price)) * 100.0
             if gain >= 0.10 and price_cost_pct <= 4.5:
-                # Maximizar ganancia de probabilidad por unidad de sacrificio en precio
                 utility = (gain * 100.0) / max(0.4, price_cost_pct ** 0.7)
                 if utility > best_score:
                     best_score = utility
@@ -1678,19 +1673,18 @@ def estimate_fill_probability(
                         "prob_gain_pct": round(gain * 100.0, 1),
                         "price_diff_pct": diff_pct,
                         "summary": (
-                            f"Ajustar a ${cand_px:.2f} ({sign_d}{diff_pct}%) eleva tu ejecución segura "
-                            f"de {round(p_smart_active * 100.0, 1)}% a {round(cand_pj * 100.0, 1)}%"
+                            f"Moving limit to ${cand_px:.2f} ({sign_d}{diff_pct}%) lifts safe fill probability "
+                            f"from {round(p_smart_active * 100.0, 1)}% to {round(cand_pj * 100.0, 1)}%"
                         ),
                     }
         optimal_suggestion = best_cand
 
-    # Identificar cuello de botella
     param_factors = {
-        "Velocidad": p_vel,
-        "Volumen (RVOL)": p_rvol,
-        "Volatilidad (ATR)": p_atr,
+        "Velocity": p_vel,
+        "Relative Volume (RVOL)": p_rvol,
+        "Volatility (ATR)": p_atr,
         "RSI": p_rsi,
-        "Divergencia": p_div,
+        "Divergence": p_div,
         "Gap Guard": p_gap,
     }
     worst_metric_name = min(param_factors, key=lambda k: param_factors[k])
@@ -1699,21 +1693,21 @@ def estimate_fill_probability(
     p_smart_pct = round(p_smart_active * 100.0, 1)
     if already_in_market:
         bottleneck = (
-            "Precio en zona de mercado: ejecución inmediata si el flujo se mantiene sano."
+            "Price is marketable: immediate fill expected while flow stays healthy."
             if cond_pass_rate >= 0.68
-            else f"Precio en zona de mercado, pero tus reglas filtran parte del flujo (principal freno: {worst_metric_name})."
+            else f"Price is marketable, though active filters screen toxic touches (primary constraint: {worst_metric_name})."
         )
     elif p_touch_active < 0.28:
         bottleneck = (
-            f"El gap ({raw_gap_pct:+.1f}%) es exigente para la volatilidad actual ({annual_vol}% anual)"
-            + (" en 1 día. Prueba cambiar a GTC." if not is_gtc else ".")
+            f"Distance ({raw_gap_pct:+.1f}%) is wide for current volatility ({annual_vol}%/yr)"
+            + (" in a single session. Try GTC." if not is_gtc else ".")
         )
     elif req.protection_enabled and cond_pass_rate < 0.52:
-        bottleneck = f"Factor limitante: tu regla de {worst_metric_name} frena ~{worst_block_pct}% de los toques bruscos."
+        bottleneck = f"Primary filter constraint: {worst_metric_name} screens ~{worst_block_pct}% of sharp touches."
     elif p_smart_pct >= 58.0:
-        bottleneck = f"Equilibrio óptimo: gap ({raw_gap_pct:+.1f}%) bien alineado con la volatilidad real ({annual_vol}%) y filtros."
+        bottleneck = f"Optimal balance: gap ({raw_gap_pct:+.1f}%) well aligned with realized volatility ({annual_vol}%) and active guardrails."
     else:
-        bottleneck = f"Simulación condicional: {round(p_touch_active*100)}% toque de nivel × {round(cond_pass_rate*100)}% aprobación en el toque."
+        bottleneck = f"Conditional simulation: {round(p_touch_active*100)}% price touch × {round(cond_pass_rate*100)}% filter pass rate."
 
     tone = "green" if p_smart_pct >= 55.0 else "amber" if p_smart_pct >= 25.0 else "red"
     corr_drag = round(max(0.0, (parametric_pass - cond_pass_rate) * 100.0), 1)
@@ -1724,7 +1718,7 @@ def estimate_fill_probability(
         "smart_limit_prob_pct": p_smart_pct,
         "gap_pct": round(raw_gap_pct, 2),
         "realized_annual_vol_pct": annual_vol,
-        "horizon_label": "30 Días (GTC)" if is_gtc else "Hoy (Day)",
+        "horizon_label": "30D (GTC)" if is_gtc else "Today (Day)",
         "expected_time_to_fill": ttf_label,
         "horizons": {
             "day_pct": round(pj_day * 100.0, 1),
@@ -1734,7 +1728,7 @@ def estimate_fill_probability(
         "optimal_price_suggestion": optimal_suggestion,
         "simulation_meta": {
             "paths": n_paths,
-            "model": "Block-Bootstrap Monte Carlo Condicional",
+            "model": "Conditional Block-Bootstrap Monte Carlo",
             "tail_regime": stats["tail_regime"],
             "vol_tier": stats["vol_tier"],
             "correlation_drag_pct": corr_drag,

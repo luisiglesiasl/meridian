@@ -73,15 +73,24 @@ async def app_lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="ShieldOrder B2B v5.0 · Tail-Precision Adaptive Smart Limit & Pre-Trade OMS API",
-    version="5.0.0",
+    title="ShieldOrder B2B v5.1 · Context-Aware Smart Limit & Pre-Trade OMS API",
+    version="5.1.0",
     lifespan=app_lifespan,
     description=(
-        "Infraestructura B2B integrable en el Order Ticket y OMS de brókers: "
-        "Motor Adaptativo 3 Zonas (Tail-Precision Tox >= 75/100, Suelo Dinámico Causal Flex y Tramos Graduales 30/35/35), "
-        "99.64% volumen global preservado, Monte Carlo condicional, inteligencia pre-trade y auditoría MiFID II SHA-256."
+        "Deterministic (<1 ms) B2B pre-trade adverse-selection sidecar for retail brokerages: "
+        "Tail-Precision 3-Zone Adaptive Engine (Zone 1 Direct Fill, Zone 2 Causal Trailing Floor, Zone 3 Metric-Gated 30/35/35 Tranches), "
+        "99.64% broker volume preserved, conditional Monte Carlo fill probability, pre-trade portfolio intelligence, and SHA-256 MiFID II audit receipts."
     ),
 )
+
+@app.get("/api/v1/health", tags=["0. System Health"])
+async def api_health():
+    snap_ok = (Path(__file__).resolve().parent / "data" / "offline_market_snapshot.json").exists()
+    return {
+        "status": "ok",
+        "service": "ShieldOrder B2B v5.1",
+        "offline_resilience_ready": snap_ok,
+    }
 
 app.add_middleware(
     CORSMiddleware,
@@ -341,7 +350,7 @@ async def place_live_order(req: PlaceLiveOrderRequest):
         "preset": req.preset,
         "rules": rules.model_dump(),
         "status": "WORKING_MONITORING",
-        "status_note": "Orden sintética en vigilancia en tiempo real",
+        "status_note": "Synthetic order monitoring live market flow",
         "current_toxicity": 0.0,
         "distance_pct": 0.0,
     }
@@ -509,11 +518,11 @@ async def broker_executive_roi(req: BrokerROISimulationRequest):
             "fee_drag_avoided_vs_naive_cancel_kusd": round(fee_drag_if_cancel_only_usd / 1_000.0, 1),
         },
         "executive_thesis": (
-            f"Con calibración Tail-Precision (Tox >= 75, ~8% toques tóxicos) y un {req.pro_volume_mode_adoption_pct:.0f}% "
-            f"de adopción en modos adaptativos 3-Zonas, el bróker preserva el {overall_volume_preserved_pct:.2f}% de su "
-            f"volumen global en órdenes límite, protege ${round(client_capital_protected_usd / 1_000_000.0, 1)}M/año "
-            f"de capital de clientes y genera +${round(total_broker_net_impact_usd / 1_000_000.0, 2)}M/año de impacto neto "
-            f"en P&L entre retención de LTV, ahorro en bad-debt de margen y monetización de tier Premium."
+            f"With Tail-Precision calibration (Tox >= 75, ~8% toxic touches) and {req.pro_volume_mode_adoption_pct:.0f}% "
+            f"adoption of 3-Zone adaptive modes, the brokerage retains {overall_volume_preserved_pct:.2f}% of global "
+            f"limit-order volume, shields ${round(client_capital_protected_usd / 1_000_000.0, 1)}M/yr in client capital, "
+            f"and generates +${round(total_broker_net_impact_usd / 1_000_000.0, 2)}M/yr net P&L uplift across retained LTV, "
+            f"avoided margin bad debt, and Premium tier ARR."
         ),
     }
 

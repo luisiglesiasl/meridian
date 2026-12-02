@@ -1,25 +1,27 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Client Portal · Trading &amp; ShieldOrder Execution Suite v5.0</title>
+  <title>Meridian · ShieldOrder Execution Suite v5.1</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261130-16" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="/vendor/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261201-en-v2" />
 </head>
 <body>
-  <!-- BARRA SUPERIOR ESTILO INTERACTIVE BROKERS -->
+  <!-- TOPBAR · ATELIER EDITORIAL -->
   <header class="ib-topbar">
     <div class="ib-brand">
       <div class="ib-logo-mark" aria-hidden="true">
-        <span class="ib-triangle"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" width="15" height="15">
+          <path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"></path>
+        </svg>
       </div>
       <div class="ib-brand-text">
-        <span class="ib-name">Interactive<strong>Brokers</strong></span>
-        <span class="ib-plugin-tag">Client Portal · ShieldOrder Execution Suite v5.0</span>
+        <span class="ib-name">Meridian<span class="ib-name-sub">Brokerage</span></span>
+        <span class="ib-plugin-tag">ShieldOrder Suite v5.1</span>
       </div>
     </div>
 
@@ -27,28 +29,28 @@
       <a href="#" class="ib-nav-item" id="navPortfolio">Portfolio</a>
       <a href="#" class="ib-nav-item active" id="navLiveMode">Trade</a>
       <a href="#" class="ib-nav-item" id="navRealCases">Historical Cases</a>
-      <a href="#" class="ib-nav-item nav-b2b-accent" id="navExecutive">B2B Executive (ROI)</a>
-      <a href="#" class="ib-nav-item nav-lab-accent" id="navLiveLab">Live Lab (Alpaca)</a>
+      <a href="#" class="ib-nav-item nav-b2b-accent" id="navExecutive">B2B Executive</a>
+      <a href="#" class="ib-nav-item nav-lab-accent" id="navLiveLab">Live Lab</a>
       <a href="/docs" target="_blank" class="ib-nav-item">OMS API</a>
     </nav>
 
     <div class="ib-top-right">
-      <!-- SELECTOR MODO ESTÁNDAR (RETAIL) VS PRO (TRADER AVANZADO) -->
-      <div class="mode-switch-wrap" title="Alternar entre interfaz limpia para clientes generales y controles cuantitativos avanzados">
-        <button type="button" id="btnModeStandard" class="mode-sw-btn active">Estándar</button>
-        <button type="button" id="btnModePro" class="mode-sw-btn">Pro</button>
-      </div>
-
       <div class="ib-search-wrap">
         <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line>
         </svg>
-        <input id="searchInput" type="text" placeholder="Search ticker (ASML, NVDA, TSLA...)" autocomplete="off" />
+        <input id="searchInput" type="text" placeholder="Search ticker..." autocomplete="off" />
         <kbd>Ctrl+K</kbd>
         <div id="searchDropdown" class="search-dropdown hidden"></div>
       </div>
 
-      <button id="btnExportPdf" class="ib-icon-btn" title="Exportar informe ejecutivo en PDF">
+      <!-- STANDARD (RETAIL) VS PRO (QUANT) SWITCH -->
+      <div class="mode-switch-wrap" title="Toggle between clean retail view and advanced microstructure telemetry">
+        <button type="button" id="btnModeStandard" class="mode-sw-btn active">Standard</button>
+        <button type="button" id="btnModePro" class="mode-sw-btn">Pro</button>
+      </div>
+
+      <button id="btnExportPdf" class="ib-icon-btn" title="Export executive PDF report">
         <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
           <polyline points="14 2 14 8 20 8"></polyline>
@@ -57,130 +59,314 @@
         </svg>
         <span>PDF</span>
       </button>
-      <button id="btnOpenGemini" class="ib-icon-btn" title="Configurar Google Gemini API">
+      <button id="btnOpenGemini" class="ib-icon-btn" title="Configure Google Gemini API">
         <span id="geminiDot" class="status-dot dot-amber"></span>
         <span>Gemini</span>
       </button>
     </div>
   </header>
 
-  <!-- MODAL OPCIONAL DE GEMINI API -->
+  <!-- OPTIONAL GEMINI API MODAL -->
   <div id="geminiModal" class="modal-overlay hidden">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>Configuración de Google Gemini API</h3>
-        <button id="btnCloseGemini" class="close-x" aria-label="Cerrar">&times;</button>
+        <h3>Google Gemini API Setup</h3>
+        <button id="btnCloseGemini" class="close-x" aria-label="Close">&times;</button>
       </div>
       <p class="modal-copy">
-        El motor de ejecución determinista de <strong>ShieldOrder</strong> evalúa la orden en menos de <code>1 ms</code> sin modelos generativos en la ruta crítica.
-        Conectar una clave de Google AI Studio habilita el traductor de reglas en lenguaje natural y las notas de auditoría generativas.
+        The deterministic <strong>ShieldOrder</strong> engine evaluates every order in under <code>1 ms</code> with zero LLMs in the critical path.
+        Adding a Google AI Studio key enables natural-language rule translation and generative audit notes.
       </p>
       <label class="ib-label">GEMINI_API_KEY</label>
       <input id="inputGeminiKey" type="password" class="ib-input" placeholder="AIzaSy..." />
       <div class="modal-actions">
-        <button id="btnSaveGemini" class="ib-btn-blue">Guardar Clave</button>
+        <button id="btnSaveGemini" class="ib-btn-blue">Save Key</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL POP-UP MINIMALISTA E INTERACTIVO: IMPACTO PRE-TRADE EN CARTERA -->
+  <!-- PANORAMIC PRE-TRADE PORTFOLIO IMPACT MODAL (TRIGGERED FROM TRADE ORDER TICKET) -->
   <div id="preTradePopupModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ptModalTitle">
     <div class="pt-modal-box">
       <div class="pt-modal-head">
         <div>
           <div class="pt-head-title-row">
-            <h3 id="ptModalTitle">Impacto Pre-Trade en Cartera</h3>
+            <h3 id="ptModalTitle">Pre-Trade Portfolio Analysis</h3>
             <span id="tiFitPill" class="pill pill-green">Fit --/100</span>
           </div>
-          <p id="ptModalSub" class="pt-modal-sub">Proyección dinámica para tu Smart Limit Order</p>
+          <p id="ptModalSub" class="pt-modal-sub">Dynamic risk projection &amp; stochastic simulation for your Smart Limit Order</p>
         </div>
-        <button type="button" id="btnClosePreTradePopup" class="close-x" aria-label="Cerrar">&times;</button>
+        <button type="button" id="btnClosePreTradePopup" class="close-x" aria-label="Close">&times;</button>
       </div>
 
-      <!-- CONTROLES INTERACTIVOS RÁPIDOS (SINCRONIZADOS 1:1 CON EL ORDER TICKET) -->
+      <!-- SYNCED LIVE CONTROLS (1:1 WITH ORDER TICKET) -->
       <div class="pt-quick-controls">
         <div class="pt-qc-field">
-          <label>Cantidad</label>
-          <input id="popQty" type="number" min="1" step="1" value="10" class="m-num-input" style="width:68px;" />
+          <label>Quantity</label>
+          <input id="popQty" type="number" min="1" step="1" value="10" class="m-num-input" style="width:70px;" />
         </div>
         <div class="pt-qc-field">
           <label>Limit Price ($)</label>
-          <input id="popLimitPrice" type="number" step="0.5" value="0" class="m-num-input" style="width:84px;" />
+          <input id="popLimitPrice" type="number" step="0.5" value="0" class="m-num-input" style="width:88px;" />
         </div>
         <div class="pt-qc-field pt-qc-slider">
-          <label>Velocidad máx. (<strong id="popDropLbl">4.0%</strong>)</label>
+          <label>Max Velocity (<strong id="popDropLbl">4.0%</strong>)</label>
           <input id="popSlDrop" type="range" min="0.5" max="15.0" step="0.5" value="4.0" class="prob-range" data-mkey="velocity" />
         </div>
       </div>
 
-      <!-- 4 SUBAPARTADOS KPI -->
+      <!-- 4 KPI STRIP -->
       <div class="pt-kpi-row">
         <div class="ti-cell">
-          <span>Peso <em id="tiSymLbl">ASML</em></span>
+          <span><em id="tiSymLbl">ASML</em> Weight</span>
           <strong id="tiWeightVal">--</strong>
         </div>
         <div class="ti-cell">
-          <span>Rentab. Esperada</span>
+          <span>Expected Return</span>
           <strong id="tiRetVal">--</strong>
         </div>
         <div class="ti-cell">
-          <span>Beta Mercado</span>
+          <span>Market Beta</span>
           <strong id="tiBetaVal">--</strong>
         </div>
         <div class="ti-cell">
-          <span>Volatilidad</span>
+          <span>Volatility</span>
           <strong id="tiVolVal">--</strong>
         </div>
       </div>
 
-      <!-- 4 GRÁFICOS DINÁMICOS CON BANDAS DE UMBRAL (2x2) -->
-      <div class="pf-charts-legend" style="margin-top:0;">
-        <span><i class="lg-line lg-proj"></i>Tras Limit Order</span>
-        <span><i class="lg-line lg-base"></i>Cartera Actual</span>
-        <span><i class="lg-band"></i>Rango Esperado (P15-P85)</span>
-        <span><i class="lg-line lg-th"></i>Umbral del Perfil</span>
+      <!-- INSTITUTIONAL ANALYTICS: MONTE CARLO 12M CONE + CVaR 5% TAIL DISTRIBUTION -->
+      <div class="pt-inst-grid">
+        <div class="pt-inst-card">
+          <div class="pt-inst-head">
+            <div>
+              <strong>12M Monte Carlo Wealth Cone</strong>
+              <span>P5–P95 &amp; P15–P85 envelopes · Post-order median vs. baseline</span>
+            </div>
+            <span id="ptConePill" class="pf-band-range-pill zone-green">1,000 paths</span>
+          </div>
+          <svg id="ptMonteCarloConeSvg" class="pt-inst-svg" viewBox="0 0 430 165" role="img" aria-label="12M Monte Carlo Wealth Cone"></svg>
+        </div>
+        <div class="pt-inst-card">
+          <div class="pt-inst-head">
+            <div>
+              <strong>Tail-Risk Distribution (CVaR 5%)</strong>
+              <span>Blind Limit vs. ShieldOrder during toxic sell-offs</span>
+            </div>
+            <span id="ptCvarPill" class="pf-band-range-pill zone-green">+7.1 pp tail</span>
+          </div>
+          <svg id="ptCvarDensitySvg" class="pt-inst-svg" viewBox="0 0 340 165" role="img" aria-label="CVaR Tail-Risk Distribution"></svg>
+        </div>
       </div>
-      <div id="ticketDynamicCharts" class="pf-charts-grid-2x2" style="margin-top:8px;"></div>
 
-      <!-- PIE CON ACCIÓN DIRECTA Y ENLACE A LA INTERFAZ DE CARTERA -->
+      <!-- 4 UPGRADED INSTITUTIONAL SPLINE THRESHOLD CHARTS (2x2) -->
+      <div class="pf-charts-legend" style="margin-top:0;">
+        <span><i class="lg-line lg-proj"></i>Post-Order Trajectory</span>
+        <span><i class="lg-line lg-base"></i>Current Baseline</span>
+        <span><i class="lg-band"></i>Confidence Band (P15–P85)</span>
+        <span><i class="lg-line lg-th"></i>Mandate Threshold</span>
+      </div>
+      <div id="ticketDynamicCharts" class="pf-charts-grid-2x2" style="margin-top:4px;"></div>
+
       <div class="pt-modal-foot">
         <div id="tiSizingRow" class="pt-sizing-note hidden">
           <span id="tiSizingMsg">--</span>
-          <button type="button" id="btnApplyOptimalTicket" class="ti-opt-btn">Aplicar receta</button>
+          <button type="button" id="btnApplyOptimalTicket" class="ti-opt-btn">Apply Recipe</button>
         </div>
         <div class="pt-foot-actions">
-          <button type="button" id="btnOpenPortfolioTab" class="ib-btn-outline-sm">Abrir interfaz Cartera &amp; Perfil &rarr;</button>
-          <button type="button" id="btnClosePreTradePopupDone" class="ib-btn-blue">Listo</button>
+          <button type="button" id="btnOpenPortfolioTab" class="ib-btn-outline-sm">Open Portfolio Intelligence &rarr;</button>
+          <button type="button" id="btnClosePreTradePopupDone" class="ib-btn-blue">Done</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- FRANJA DE COTIZACIÓN DEL ACTIVO (ESTILO IBKR QUOTE HEADER) -->
+  <!-- ON-DEMAND POP-UP: VISUAL QUANTITATIVE IMPACT (ESSENTIAL 5 METRICS ONLY) -->
+  <div id="pfQuantPopupModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pfQuantTitle">
+    <div class="pt-modal-box" style="max-width:740px;">
+      <div class="pt-modal-head">
+        <div>
+          <div class="pt-head-title-row">
+            <h3 id="pfQuantTitle">Pre-Trade Quantitative Impact</h3>
+            <span id="pfQuantFitBadge" class="pill pill-green">Fit --/100</span>
+          </div>
+          <p class="pt-modal-sub">Essential before-vs-after shift when executing <strong id="pfOrderSummaryLbl">--</strong></p>
+        </div>
+        <button type="button" id="btnCloseQuantPopup" class="close-x" aria-label="Close">&times;</button>
+      </div>
+
+      <!-- 5 VISUAL BEFORE -> AFTER METRIC CARDS -->
+      <div id="pfQuantVisualCards" class="quant-cards-grid"></div>
+
+      <div class="pt-modal-foot">
+        <div class="pt-foot-actions">
+          <span class="muted-sm">Calculated via Markowitz covariance matrix &amp; live asset regime</span>
+          <button type="button" id="btnCloseQuantPopupDone" class="ib-btn-blue">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ON-DEMAND POP-UP: INVESTOR PROFILE, MANDATE LIMITS & FULL PRESCRIPTIVE ADVISOR -->
+  <div id="pfProfileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pfProfileTitle">
+    <div class="pt-modal-box" style="max-width:1040px;">
+      <div class="pt-modal-head">
+        <div>
+          <div class="pt-head-title-row">
+            <h3 id="pfProfileTitle">Investor Mandate &amp; Prescriptive Order Advisor</h3>
+          </div>
+          <p class="pt-modal-sub">Adjust risk tolerance, volatility ceilings, and concentration limits — all Portfolio visuals update live.</p>
+        </div>
+        <button type="button" id="btnCloseProfileModal" class="close-x" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="pf-two-col">
+        <div class="white-card" style="padding:18px;">
+          <h3 style="font-size:19px;">Investor Profile &amp; Guardrails</h3>
+          <p class="muted-sm">Risk caps and return targets guiding pre-trade scoring and Smart Sizing:</p>
+          <div class="pf-form-grid">
+            <div>
+              <label class="ib-label">RISK TOLERANCE</label>
+              <select id="pfRisk" class="ib-select">
+                <option value="CONSERVATIVE">Conservative (Beta &lt; 0.90)</option>
+                <option value="MODERATE" selected>Moderate (Beta &lt; 1.18)</option>
+                <option value="AGGRESSIVE">Aggressive (Beta &lt; 1.55)</option>
+              </select>
+            </div>
+            <div>
+              <label class="ib-label">TIME HORIZON</label>
+              <select id="pfHorizon" class="ib-select">
+                <option value="SHORT">Short Term (&lt; 1 yr)</option>
+                <option value="MEDIUM">Medium Term (1–5 yrs)</option>
+                <option value="LONG" selected>Long Term (&gt; 5 yrs)</option>
+              </select>
+            </div>
+            <div>
+              <label class="ib-label">INVESTMENT STYLE</label>
+              <select id="pfStyle" class="ib-select">
+                <option value="BALANCED" selected>Balanced</option>
+                <option value="GROWTH">Growth</option>
+                <option value="VALUE">Value</option>
+                <option value="DIVIDEND">Dividend / Income</option>
+              </select>
+            </div>
+            <div>
+              <label class="ib-label">TARGET ANNUAL RETURN (<strong id="lblPfTargetRet">11.0%</strong>)</label>
+              <input id="pfTargetRet" type="range" min="5" max="24" step="0.5" value="11.0" class="atelier-range" />
+            </div>
+            <div>
+              <label class="ib-label">MAX SINGLE POSITION (<strong id="lblPfMaxPos">15%</strong>)</label>
+              <input id="pfMaxPos" type="range" min="5" max="35" step="1" value="15" class="atelier-range" />
+            </div>
+            <div>
+              <label class="ib-label">MAX SECTOR WEIGHT (<strong id="lblPfMaxSec">35%</strong>)</label>
+              <input id="pfMaxSec" type="range" min="15" max="70" step="5" value="35" class="atelier-range" />
+            </div>
+            <div>
+              <label class="ib-label">MAX PORTFOLIO VOLATILITY (<strong id="lblPfMaxVol">18.5%</strong>)</label>
+              <input id="pfMaxVol" type="range" min="9" max="34" step="0.5" value="18.5" class="atelier-range" />
+            </div>
+            <div>
+              <label class="ib-label">MAX DRAWDOWN TOLERANCE (<strong id="lblPfMaxDd">15%</strong>)</label>
+              <input id="pfMaxDd" type="range" min="5" max="35" step="1" value="15" class="atelier-range" />
+            </div>
+          </div>
+          <label class="ib-label" style="margin-top:12px;">PREFERRED SECTORS</label>
+          <div id="pfSectorsChips" class="sector-chips-wrap"></div>
+
+          <div class="pf-alerts-wrap">
+            <ul id="pfWarningsList" class="flags-list"></ul>
+            <ul id="pfPositivesList" class="flags-list"></ul>
+          </div>
+        </div>
+
+        <div class="white-card advisor-card" id="orderAdvisorCard" style="padding:18px;">
+          <div class="card-head-flex">
+            <div>
+              <span class="exec-eyebrow" style="margin-bottom:4px;">PORTFOLIO-DRIVEN ORDER ADVISOR</span>
+              <h3 style="font-size:19px;">Prescriptive Order Blueprint</h3>
+              <p class="muted-sm">Tailored order type, limit price, sizing, and ShieldOrder rules derived from your mandate.</p>
+            </div>
+          </div>
+
+          <div class="adv-profile-bar">
+            <div class="adv-prof-seg" id="advisorProfileSeg">
+              <button type="button" class="adv-prof-btn" data-risk="CONSERVATIVE">Conservative</button>
+              <button type="button" class="adv-prof-btn active" data-risk="MODERATE">Moderate</button>
+              <button type="button" class="adv-prof-btn" data-risk="AGGRESSIVE">Aggressive</button>
+            </div>
+            <div id="advGoalsStrip" class="adv-goals-strip">--</div>
+          </div>
+
+          <div class="adv-blueprint">
+            <div class="adv-bp-head">
+              <span id="advArchetypeTag" class="adv-tag">--</span>
+              <strong id="advArchetypeTitle">Computing recommended strategy...</strong>
+            </div>
+
+            <div class="adv-bp-grid">
+              <div class="adv-bp-cell">
+                <span>Recommended Mode</span>
+                <strong id="advRecMode">--</strong>
+              </div>
+              <div class="adv-bp-cell">
+                <span>Optimal Size</span>
+                <strong id="advRecQty">--</strong>
+              </div>
+              <div class="adv-bp-cell">
+                <span>Limit Price &amp; TIF</span>
+                <strong id="advRecPriceTif">--</strong>
+              </div>
+              <div class="adv-bp-cell">
+                <span>Volatility Headroom</span>
+                <strong id="advVolHeadroom">--</strong>
+              </div>
+            </div>
+
+            <div class="adv-rules-summary">
+              <span class="adv-rules-lbl">Recommended ShieldOrder parameters:</span>
+              <div id="advRulesChips" class="adv-rules-chips"></div>
+            </div>
+
+            <ul id="advReasonsList" class="adv-reasons-list"></ul>
+
+            <div class="adv-cta-row">
+              <button type="button" id="btnApplyAdvisorRecipe" class="ib-btn-blue">Apply Recipe &amp; Return to Trade &rarr;</button>
+            </div>
+            <div id="advAppliedToast" class="adv-applied-toast hidden">Recipe applied to Order Ticket.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ASSET QUOTE HEADER · ATELIER EDITORIAL -->
   <section class="quote-header" id="tradeQuoteHeader">
     <div class="quote-left">
       <div class="quote-title-row">
-        <h1 id="qSymbol">ASML</h1>
-        <span id="qName" class="q-company">Cargando datos de mercado...</span>
         <span id="qExchange" class="q-exchange">NASDAQ</span>
         <span id="qModePill" class="q-live-pill">LIVE · AUTO 15s</span>
         <span id="qCatalystPill" class="q-catalyst-pill hidden">CATALYST GUARD</span>
+      </div>
+      <div class="quote-identity-row">
+        <h1 id="qName" class="q-company-hero">Loading market data...</h1>
+        <span id="qSymbol" class="q-symbol-mono">ASML</span>
       </div>
       <div class="quote-price-row">
         <span id="qPrice" class="q-main-price">--</span>
         <span id="qCurrency" class="q-currency">USD</span>
         <span id="qChange" class="q-change">--</span>
         <div class="q-bid-ask">
+          <div><span class="ba-lbl">Bid</span> <strong id="qBid" class="txt-ink">--</strong> <span class="ba-sz">x 17</span></div>
           <div><span class="ba-lbl">Ask</span> <strong id="qAsk" class="txt-red">--</strong> <span class="ba-sz">x 24</span></div>
-          <div><span class="ba-lbl">Bid</span> <strong id="qBid" class="txt-blue">--</strong> <span class="ba-sz">x 17</span></div>
         </div>
         <div class="q-tox-mini" id="qLiveToxBadge">
-          <span>Toxicidad actual</span>
+          <span>Live Toxicity</span>
           <strong id="qLiveToxVal">--</strong>
         </div>
         <div class="q-tox-mini pro-only" id="qRegimeBadge">
-          <span>Régimen Activo</span>
-          <strong id="qRegimeVal" style="background:#f1f5f9;color:#334155;">--</strong>
+          <span>Active Regime</span>
+          <strong id="qRegimeVal">--</strong>
         </div>
       </div>
     </div>
@@ -198,7 +384,7 @@
           <line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line>
           <line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line>
         </svg>
-        <span>Órdenes <em id="ordersCountBadge" class="count-pill">0</em></span>
+        <span>Orders <em id="ordersCountBadge" class="count-pill">0</em></span>
       </button>
       <button class="subtab-btn pro-only" data-view="viewOmsJson">
         <svg class="subtab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -209,10 +395,10 @@
     </div>
   </section>
 
-  <!-- SELECTOR RÁPIDO DE ACCIONES EN VIVO Y CASOS HISTÓRICOS REALES -->
+  <!-- LIVE MARKET & HISTORICAL CRASH REPLAY RIBBON -->
   <section class="cases-ribbon" id="tradeCasesRibbon">
     <div class="ribbon-group">
-      <span class="ribbon-label">Mercado en vivo:</span>
+      <span class="ribbon-label">Live Markets</span>
       <button class="ribbon-pill active" data-live="ASML">ASML</button>
       <button class="ribbon-pill" data-live="NVDA">NVDA</button>
       <button class="ribbon-pill" data-live="TSLA">TSLA</button>
@@ -222,24 +408,23 @@
     </div>
     <div class="ribbon-divider"></div>
     <div class="ribbon-group" id="realCasesContainer">
-      <span class="ribbon-label">Casos históricos reales:</span>
+      <span class="ribbon-label">Historical Replay</span>
     </div>
   </section>
 
-  <!-- CONTENEDOR PRINCIPAL: GRÁFICO IZQUIERDA (70%) + ORDER TICKET DERECHA (30%) -->
+  <!-- MAIN WORKSPACE: CHART LEFT + ATELIER ORDER TICKET RIGHT -->
   <main class="ib-workspace">
-    <!-- COLUMNA IZQUIERDA: GRÁFICO + VISTAS -->
     <div class="left-stage">
-      <!-- Banner descriptivo si es un caso histórico real -->
+      <!-- Historical Replay Banner -->
       <div id="caseBanner" class="case-banner hidden">
         <div>
           <strong id="caseBannerTitle">--</strong>
           <p id="caseBannerDesc">--</p>
         </div>
-        <button id="btnReturnLive" class="ib-btn-outline-sm">Volver a Tiempo Real</button>
+        <button id="btnReturnLive" class="ib-btn-outline-sm">Return to Live</button>
       </div>
 
-      <!-- TARJETA DEL GRÁFICO ESTILO IBKR -->
+      <!-- CANDLESTICK CHART CARD -->
       <div class="chart-card" id="mainChartCard">
         <div class="chart-toolbar">
           <div class="tf-group" id="tfGroup">
@@ -252,37 +437,36 @@
           <div class="ohlc-bar" id="ohlcReadout">
             <span id="chartSourceLabel">Yahoo Finance Real-Time</span>
           </div>
-          <div class="chart-hint">Clic en el gráfico para fijar Limit Price</div>
+          <div class="chart-hint">Click chart to set Limit Price</div>
         </div>
         <div id="ibChart" class="ib-chart-canvas">
-          <div id="chartLoadingOverlay" class="chart-loading hidden">Cargando datos de mercado...</div>
+          <div id="chartLoadingOverlay" class="chart-loading hidden">Loading live market data...</div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 1: ENFOCADA EN EL GRÁFICO DE TRADING (TELEMETRÍA EXTRA SOLO EN MODO PRO) -->
+      <!-- SUB-VIEW 1: QUOTE TELEMETRY (PRO MODE) -->
       <div id="viewQuote" class="subview-panel">
         <div id="untouchedNotice" class="notice-amber hidden"></div>
 
-        <!-- TELEMETRÍA DE MICROESTRUCTURA INSTITUCIONAL (SOLO MODO PRO) -->
         <div class="micro-strip pro-only" id="microStrip" style="margin-top:0;">
           <div class="micro-cell">
-            <span>Distancia VWAP</span>
+            <span>VWAP Distance</span>
             <strong id="mcVwap">--</strong>
           </div>
           <div class="micro-cell">
-            <span>Absorción Mecha</span>
+            <span>Wick Absorption</span>
             <strong id="mcAbsorb">--</strong>
           </div>
           <div class="micro-cell">
-            <span>Flujo VPIN-Lite</span>
+            <span>VPIN-Lite Flow</span>
             <strong id="mcVpin">--</strong>
           </div>
           <div class="micro-cell">
-            <span>Gap Apertura</span>
+            <span>Opening Gap</span>
             <strong id="mcGap">--</strong>
           </div>
           <div class="micro-cell">
-            <span>Spread OMS (Est.)</span>
+            <span>Est. OMS Spread</span>
             <strong id="mcSpread">--</strong>
           </div>
           <div class="micro-cell">
@@ -292,333 +476,494 @@
         </div>
       </div>
 
-      <!-- INTERFAZ DEDICADA (CONECTADA): CARTERA, PERFIL DEL INVERSOR Y ASESOR PRESCRIPTIVO -->
+      <!-- ================================================================== -->
+      <!-- PORTFOLIO INTELLIGENCE OS (CLEAN BENTO + VISUAL HOLDINGS + POPUPS) -->
+      <!-- ================================================================== -->
       <div id="viewPortfolio" class="subview-panel hidden">
-        <div class="page-bridge-bar">
-          <div>
-            <span class="exec-eyebrow" style="margin-bottom:3px;">INTERFAZ DE CARTERA Y PERFIL · CONECTADA CON TRADE</span>
-            <h2>Gestión de Cartera, Restricciones y Asesor de Órdenes</h2>
-            <p class="muted-sm" style="margin:0;">Todos los cambios que hagas aquí actualizan en tiempo real tu puntuación de encaje y el pop-up Pre-Trade en la plataforma de trading.</p>
-          </div>
-          <div class="bridge-right">
-            <span id="pfActiveOrderPill" class="bridge-order-pill">Orden activa: ASML</span>
-            <button type="button" id="btnBackToTradeFromPf" class="ib-btn-blue">&larr; Volver a Trade</button>
-          </div>
-        </div>
 
+        <!-- HERO BANNER WITH 4 FROSTED-GLASS KPI CARDS + SPARKLINES -->
+        <section class="pf-velora-hero">
+          <div class="pf-vh-top">
+            <div class="pf-vh-left">
+              <div class="pf-vh-live-row">
+                <span class="pf-live-badge"><i class="pf-live-dot"></i> Live · Portfolio Telemetry</span>
+                <span id="pfActiveOrderPill" class="pf-hero-order-pill">Active Order: ASML</span>
+              </div>
+              <h2 class="pf-vh-title">Portfolio Overview</h2>
+              <p class="pf-vh-sub">Real-time portfolio health, volatility budget, and pre-trade simulation linked to your Smart Limit.</p>
+            </div>
+            <div class="pf-vh-actions">
+              <button type="button" id="btnOpenQuantPopup" class="pf-vh-btn-glass">Pre-Trade Impact &#8599;</button>
+              <button type="button" id="btnOpenProfileModal" class="pf-vh-btn-glass">Profile &amp; Limits</button>
+              <button type="button" id="btnApplyOptimalFull" class="pf-vh-btn-glass hidden">Apply Recipe &rarr;</button>
+              <button type="button" id="btnBackToTradeFromPf" class="pf-vh-btn-light">&larr; Back to Trade</button>
+            </div>
+          </div>
+
+          <div class="pf-vh-kpis">
+            <div class="pf-glass-kpi">
+              <div class="pf-gk-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+                  <rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line>
+                </svg>
+              </div>
+              <div class="pf-gk-main">
+                <span class="pf-gk-lbl">Total Value (NAV)</span>
+                <div class="pf-gk-val-row">
+                  <strong id="pfHeroNav">--</strong>
+                  <span id="pfHeroCashSub" class="pf-gk-sub">Cash --%</span>
+                </div>
+              </div>
+              <div class="pf-gk-right">
+                <span id="pfHeroNavDelta" class="pf-gk-badge positive">Active</span>
+                <svg id="pfSparkNav" class="pf-gk-spark" viewBox="0 0 64 22"></svg>
+              </div>
+            </div>
+
+            <div class="pf-glass-kpi">
+              <div class="pf-gk-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+                  <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline>
+                </svg>
+              </div>
+              <div class="pf-gk-main">
+                <span class="pf-gk-lbl">12M Expected Return</span>
+                <div class="pf-gk-val-row">
+                  <strong id="pfHeroRet">--</strong>
+                  <span id="pfHeroRetGoal" class="pf-gk-sub">Goal --%</span>
+                </div>
+              </div>
+              <div class="pf-gk-right">
+                <span id="pfHeroRetDelta" class="pf-gk-badge positive">--</span>
+                <svg id="pfSparkRet" class="pf-gk-spark" viewBox="0 0 64 22"></svg>
+              </div>
+            </div>
+
+            <div class="pf-glass-kpi">
+              <div class="pf-gk-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </div>
+              <div class="pf-gk-main">
+                <span class="pf-gk-lbl">Annualized Volatility</span>
+                <div class="pf-gk-val-row">
+                  <strong id="pfHeroVol">--</strong>
+                  <span id="pfHeroVolCap" class="pf-gk-sub">Cap --%</span>
+                </div>
+              </div>
+              <div class="pf-gk-right">
+                <span id="pfHeroVolDelta" class="pf-gk-badge neutral">--</span>
+                <svg id="pfSparkVol" class="pf-gk-spark" viewBox="0 0 64 22"></svg>
+              </div>
+            </div>
+
+            <div class="pf-glass-kpi">
+              <div class="pf-gk-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="16" height="16">
+                  <circle cx="12" cy="12" r="9"></circle><path d="M9 12l2 2 4-4"></path>
+                </svg>
+              </div>
+              <div class="pf-gk-main">
+                <span class="pf-gk-lbl">Pre-Trade Fit</span>
+                <div class="pf-gk-val-row">
+                  <strong id="pfHeroFit">--</strong>
+                  <span id="pfHeroBetaSub" class="pf-gk-sub">Beta --</span>
+                </div>
+              </div>
+              <div class="pf-gk-right">
+                <span id="pfHeroAlertsBadge" class="pf-gk-badge positive">0 alerts</span>
+                <svg id="pfSparkFit" class="pf-gk-spark" viewBox="0 0 64 22"></svg>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BENTO ROW 1: WEALTH PROJECTION LOLLIPOP + RISK BUDGET GAUGE + DARK ADVISOR CARD -->
+        <section class="pf-bento-row-1">
+          <div class="pf-bento-card pf-bento-lollipop">
+            <div class="pf-bc-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon teal">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                  </svg>
+                </span>
+                <div>
+                  <h4>Wealth Projection</h4>
+                  <p>Monthly expected trajectory · Current vs. Post-Order</p>
+                </div>
+              </div>
+              <div class="pf-seg-mini" id="pfHorizonToggle">
+                <button type="button" class="pf-seg-btn" data-h="6">6M</button>
+                <button type="button" class="pf-seg-btn active" data-h="12">12M</button>
+                <button type="button" class="pf-seg-btn" data-h="24">24M</button>
+              </div>
+            </div>
+
+            <div class="pf-lollipop-metric-row">
+              <strong id="pfLollipopHeadline">--</strong>
+              <span class="pf-lollipop-unit">projected</span>
+              <span id="pfLollipopDeltaPill" class="pf-delta-pill positive">--</span>
+            </div>
+            <div class="pf-lollipop-legend">
+              <span><i class="dot-teal"></i>Protected Path</span>
+              <span><i class="dot-violet"></i>Baseline</span>
+              <span><i class="dot-amber"></i>Stress Band</span>
+            </div>
+            <svg id="pfLollipopSvg" class="pf-bento-svg" viewBox="0 0 460 175"></svg>
+          </div>
+
+          <div class="pf-bento-card pf-bento-gauge">
+            <div class="pf-bc-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon slate">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15">
+                    <path d="M12 2a10 10 0 1 0 10 10"></path><path d="M12 12l6-6"></path>
+                  </svg>
+                </span>
+                <div>
+                  <h4>Risk Budget</h4>
+                  <p id="pfGaugeSubtitle">Mandate volatility ceiling utilization</p>
+                </div>
+              </div>
+              <span id="pfGaugeToneBadge" class="pf-delta-pill positive">Controlled</span>
+            </div>
+
+            <div class="pf-gauge-wrap">
+              <svg id="pfRadialGaugeSvg" viewBox="0 0 260 148" class="pf-gauge-svg"></svg>
+            </div>
+
+            <div class="pf-gauge-stats">
+              <div>
+                <span><i class="dot-teal"></i>Current</span>
+                <strong id="pfGaugeCur">--</strong>
+              </div>
+              <div>
+                <span><i class="dot-violet"></i>Post-Order</span>
+                <strong id="pfGaugeAfter">--</strong>
+              </div>
+              <div>
+                <span><i class="dot-coral"></i>Headroom</span>
+                <strong id="pfGaugeHeadroom">--</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="pf-bento-card pf-bento-dark">
+            <div class="pf-dark-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon dark">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" width="15" height="15">
+                    <path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"></path>
+                  </svg>
+                </span>
+                <div>
+                  <h4>ShieldOrder Advisor</h4>
+                  <p>Mandate-driven auto calibration</p>
+                </div>
+              </div>
+              <span class="pf-dark-live-pill"><i></i>Active</span>
+            </div>
+
+            <div class="pf-dark-tiles">
+              <div class="pf-dark-tile">
+                <strong id="pfDarkOptQty">--</strong>
+                <span>Recommended size</span>
+              </div>
+              <div class="pf-dark-tile">
+                <strong id="pfDarkMode">--</strong>
+                <span>ShieldOrder mode</span>
+              </div>
+            </div>
+
+            <div class="pf-dark-bars">
+              <div class="pf-dark-bar-item">
+                <div class="pf-db-lbl"><span>CVaR Tail Coverage</span><strong id="pfDarkShieldPct">--</strong></div>
+                <div class="pf-db-track"><div id="pfDarkShieldFill" class="pf-db-fill grad-violet" style="width:82%"></div></div>
+              </div>
+              <div class="pf-dark-bar-item">
+                <div class="pf-db-lbl"><span>Risk Efficiency (Sharpe)</span><strong id="pfDarkSharpeVal">--</strong></div>
+                <div class="pf-db-track"><div id="pfDarkSharpeFill" class="pf-db-fill grad-teal" style="width:74%"></div></div>
+              </div>
+            </div>
+
+            <div class="pf-dark-callout">
+              <div class="pf-dc-text">
+                <strong id="pfDarkCalloutTitle">Pre-Trade Verdict</strong>
+                <span id="pfDarkCalloutSub">Calculating optimal recipe...</span>
+              </div>
+              <button type="button" id="btnDarkApplyRecipe" class="pf-dc-btn">Apply &rarr;</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- BENTO ROW 2: WEIGHT STRUCTURE + TOP HOLDINGS + SECTOR FLOW -->
+        <section class="pf-bento-row-2">
+          <div class="pf-bento-card">
+            <div class="pf-bc-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon teal">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  </svg>
+                </span>
+                <div>
+                  <h4>Weight Structure</h4>
+                  <p>Post-order capital concentration</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="pf-comp-headline">
+              <strong id="pfCompEquityVal">--</strong>
+              <span>invested equity</span>
+            </div>
+
+            <div id="pfSegmentedBar" class="pf-seg-comp-bar"></div>
+            <div id="pfCompLegendGrid" class="pf-comp-pillars"></div>
+
+            <div class="pf-comp-footer-metrics">
+              <div class="pf-cf-item">
+                <span class="pf-cf-dot teal">&beta;</span>
+                <div><strong id="pfMiniBeta">--</strong><small>Portfolio Beta</small></div>
+              </div>
+              <div class="pf-cf-item">
+                <span class="pf-cf-dot slate">VaR</span>
+                <div><strong id="pfMiniVar">--</strong><small>1M VaR 95%</small></div>
+              </div>
+              <div class="pf-cf-item">
+                <span class="pf-cf-dot mint">N</span>
+                <div><strong id="pfMiniEffN">--</strong><small>Effective N</small></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pf-bento-card">
+            <div class="pf-bc-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon violet">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5"></path><path d="M2 12l10 5 10-5"></path>
+                  </svg>
+                </span>
+                <div>
+                  <h4>Top Holdings</h4>
+                  <p>Projected weight &amp; beta per position</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="pf-pastel-pills">
+              <div class="pf-pp-box violet"><span>Assets</span><strong id="pfCountAssets">--</strong></div>
+              <div class="pf-pp-box mint"><span>Cash</span><strong id="pfPctCash">--</strong></div>
+              <div class="pf-pp-box amber"><span>-10% Stress</span><strong id="pfStress10">--</strong></div>
+            </div>
+
+            <div id="pfTopHoldingsList" class="pf-top-holdings-list"></div>
+          </div>
+
+          <div class="pf-bento-card">
+            <div class="pf-bc-head">
+              <div class="pf-bc-title-grp">
+                <span class="pf-bc-icon teal">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="15" height="15">
+                    <line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line>
+                  </svg>
+                </span>
+                <div>
+                  <h4>Sector Flow</h4>
+                  <p>Current weight vs. post Smart Limit</p>
+                </div>
+              </div>
+            </div>
+            <div class="pf-lollipop-legend" style="margin-bottom:6px;">
+              <span><i class="dot-teal"></i>Current</span>
+              <span><i class="dot-violet"></i>Post-Order</span>
+            </div>
+            <svg id="pfSectorPairedSvg" class="pf-bento-svg" viewBox="0 0 380 185"></svg>
+          </div>
+        </section>
+
+        <!-- COMPACT PROFILE FIT VERDICT STRIP WITH QUICK POP-UP TRIGGERS -->
         <div class="pf-verdict-card" id="pfVerdictCard">
           <div class="pf-verdict-left">
             <div class="pf-score-ring" id="pfScoreRing">--</div>
             <div>
               <div class="pf-verdict-head">
-                <strong id="pfFitLabel">Calculando encaje con el perfil...</strong>
+                <strong id="pfFitLabel">Evaluating mandate fit...</strong>
                 <span id="pfAssetMetaBadge" class="pill pill-grey">--</span>
               </div>
               <p id="pfSizingAdvice" class="pf-sizing-text">--</p>
               <p id="pfProtectionLinkText" class="pf-link-text">--</p>
             </div>
           </div>
-          <button type="button" id="btnApplyOptimalFull" class="ib-btn-blue hidden">Aplicar y volver a Trade &rarr;</button>
-        </div>
-
-        <div class="pf-two-col">
-          <div class="white-card">
-            <h3>Perfil del Inversor y Restricciones</h3>
-            <p class="muted-sm">Parámetros de volatilidad máxima, riesgo, horizonte y peso máximo que guían al asesor:</p>
-            <div class="pf-form-grid">
-              <div>
-                <label class="ib-label">TOLERANCIA AL RIESGO</label>
-                <select id="pfRisk" class="ib-select">
-                  <option value="CONSERVATIVE">Conservador (Beta &lt; 0.90)</option>
-                  <option value="MODERATE" selected>Moderado (Beta &lt; 1.18)</option>
-                  <option value="AGGRESSIVE">Agresivo (Beta &lt; 1.55)</option>
-                </select>
-              </div>
-              <div>
-                <label class="ib-label">HORIZONTE TEMPORAL</label>
-                <select id="pfHorizon" class="ib-select">
-                  <option value="SHORT">Corto Plazo (&lt; 1 año)</option>
-                  <option value="MEDIUM">Medio Plazo (1 - 5 años)</option>
-                  <option value="LONG" selected>Largo Plazo (&gt; 5 años)</option>
-                </select>
-              </div>
-              <div>
-                <label class="ib-label">ESTILO DE INVERSIÓN</label>
-                <select id="pfStyle" class="ib-select">
-                  <option value="BALANCED" selected>Equilibrado</option>
-                  <option value="GROWTH">Crecimiento (Growth)</option>
-                  <option value="VALUE">Valor (Value)</option>
-                  <option value="DIVIDEND">Dividendos / Rentas</option>
-                </select>
-              </div>
-              <div>
-                <label class="ib-label">RENTABILIDAD OBJETIVO ANUAL (<strong id="lblPfTargetRet">11.0%</strong>)</label>
-                <input id="pfTargetRet" type="range" min="5" max="24" step="0.5" value="11.0" style="width:100%;accent-color:#1d59c9;margin-top:6px;" />
-              </div>
-              <div>
-                <label class="ib-label">MÁX. PESO POR POSICIÓN (<strong id="lblPfMaxPos">15%</strong>)</label>
-                <input id="pfMaxPos" type="range" min="5" max="35" step="1" value="15" style="width:100%;accent-color:#1d59c9;" />
-              </div>
-              <div>
-                <label class="ib-label">MÁX. PESO POR SECTOR (<strong id="lblPfMaxSec">35%</strong>)</label>
-                <input id="pfMaxSec" type="range" min="15" max="70" step="5" value="35" style="width:100%;accent-color:#1d59c9;" />
-              </div>
-              <div>
-                <label class="ib-label">VOLATILIDAD MÁX. CARTERA (<strong id="lblPfMaxVol">18.5%</strong>)</label>
-                <input id="pfMaxVol" type="range" min="9" max="34" step="0.5" value="18.5" style="width:100%;accent-color:#1d59c9;" />
-              </div>
-              <div>
-                <label class="ib-label">TOLERANCIA MÁX. DRAWDOWN (<strong id="lblPfMaxDd">15%</strong>)</label>
-                <input id="pfMaxDd" type="range" min="5" max="35" step="1" value="15" style="width:100%;accent-color:#1d59c9;" />
-              </div>
-            </div>
-            <label class="ib-label" style="margin-top:10px;">SECTORES PREFERIDOS</label>
-            <div id="pfSectorsChips" class="sector-chips-wrap"></div>
-
-            <div class="pf-alerts-wrap">
-              <ul id="pfWarningsList" class="flags-list"></ul>
-              <ul id="pfPositivesList" class="flags-list"></ul>
-            </div>
-          </div>
-
-          <!-- ASESOR PRESCRIPTIVO DE ORDEN (UBICADO LIMPIAMENTE EN LA INTERFAZ DE CARTERA) -->
-          <div class="white-card advisor-card" id="orderAdvisorCard">
-            <div class="card-head-flex">
-              <div>
-                <span class="exec-eyebrow" style="margin-bottom:4px;">PORTFOLIO-DRIVEN ORDER ADVISOR</span>
-                <h3>Asesor de Orden según tu Cartera</h3>
-                <p class="muted-sm">Prescripción personalizada de tipo de orden, precio límite, tamaño y condiciones ShieldOrder.</p>
-              </div>
-            </div>
-
-            <div class="adv-profile-bar">
-              <div class="adv-prof-seg" id="advisorProfileSeg">
-                <button type="button" class="adv-prof-btn" data-risk="CONSERVATIVE">Conservador</button>
-                <button type="button" class="adv-prof-btn active" data-risk="MODERATE">Moderado</button>
-                <button type="button" class="adv-prof-btn" data-risk="AGGRESSIVE">Agresivo</button>
-              </div>
-              <div id="advGoalsStrip" class="adv-goals-strip">--</div>
-            </div>
-
-            <div class="adv-blueprint">
-              <div class="adv-bp-head">
-                <span id="advArchetypeTag" class="adv-tag">--</span>
-                <strong id="advArchetypeTitle">Calculando estrategia recomendada...</strong>
-              </div>
-
-              <div class="adv-bp-grid">
-                <div class="adv-bp-cell">
-                  <span>Tipo y Modo Recomendado</span>
-                  <strong id="advRecMode">--</strong>
-                </div>
-                <div class="adv-bp-cell">
-                  <span>Tamaño Óptimo</span>
-                  <strong id="advRecQty">--</strong>
-                </div>
-                <div class="adv-bp-cell">
-                  <span>Precio Límite y Vigencia</span>
-                  <strong id="advRecPriceTif">--</strong>
-                </div>
-                <div class="adv-bp-cell">
-                  <span>Margen Volatilidad Cartera</span>
-                  <strong id="advVolHeadroom">--</strong>
-                </div>
-              </div>
-
-              <div class="adv-rules-summary">
-                <span class="adv-rules-lbl">Condiciones recomendadas para ShieldOrder:</span>
-                <div id="advRulesChips" class="adv-rules-chips"></div>
-              </div>
-
-              <ul id="advReasonsList" class="adv-reasons-list"></ul>
-
-              <div class="adv-cta-row">
-                <button type="button" id="btnApplyAdvisorRecipe" class="ib-btn-blue">Aplicar Receta y volver a Trade &rarr;</button>
-              </div>
-              <div id="advAppliedToast" class="adv-applied-toast hidden">Receta aplicada en el Order Ticket.</div>
-            </div>
+          <div class="pf-verdict-actions">
+            <button type="button" id="btnOpenQuantPopup2" class="ib-btn-outline-sm">Impact Breakdown &#8599;</button>
+            <button type="button" id="btnOpenProfileModal2" class="ib-btn-blue">Edit Mandate &amp; Advisor</button>
           </div>
         </div>
 
-        <div class="white-card" style="margin-top:12px;">
-          <h3>Impacto Cuantitativo Pre-Trade (Actual vs. Proyectado)</h3>
-          <p class="muted-sm">Efecto proyectado en la cartera al ejecutar <strong id="pfOrderSummaryLbl">--</strong>:</p>
-          <div class="pf-two-col" style="margin-top:8px;">
+        <!-- INSTITUTIONAL 12M DYNAMIC PROJECTION BANDS (SMOOTH CUBIC SPLINES + GRADIENT ENVELOPES) -->
+        <div class="white-card" style="margin-top:14px;">
+          <div class="pf-sec-section-head">
             <div>
-              <table class="orders-table pf-compare-table">
-                <thead>
-                  <tr>
-                    <th>Indicador de Cartera</th>
-                    <th>Actual</th>
-                    <th>Tras Orden</th>
-                    <th>Variación</th>
-                  </tr>
-                </thead>
-                <tbody id="pfImpactTableBody"></tbody>
-              </table>
+              <h3>12-Month Dynamic Mandate Envelopes</h3>
+              <p class="muted-sm">Smooth stochastic confidence bands (P15–P85 &amp; P5–P95) vs. your risk ceilings</p>
             </div>
-            <div>
-              <h4 style="margin-bottom:8px;font-size:12px;color:#334155;text-transform:uppercase;letter-spacing:0.03em;">Exposición Sectorial (Antes vs. Después)</h4>
-              <div id="pfSectorBars" class="pf-sector-bars"></div>
+            <div class="pf-charts-legend" style="margin-top:0;">
+              <span><i class="lg-line lg-proj"></i>Post-Order</span>
+              <span><i class="lg-line lg-base"></i>Baseline</span>
+              <span><i class="lg-band"></i>Confidence Envelope</span>
+              <span><i class="lg-line lg-th"></i>Mandate Cap</span>
             </div>
           </div>
+          <div id="pfDynamicCharts" class="pf-charts-grid-2x2" style="margin-top:14px;"></div>
         </div>
 
-        <div class="white-card" style="margin-top:12px;">
-          <details id="pfChartsAccordion" class="pf-charts-accordion pf-charts-wide">
-            <summary>
-              <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-              </svg>
-              <span>Desplegar gráficos dinámicos con bandas de umbral (4 indicadores)</span>
-              <span class="pf-ch-badge">Interactivo 12M</span>
-            </summary>
-            <div class="pf-charts-legend">
-              <span><i class="lg-line lg-proj"></i>Tras Limit Order</span>
-              <span><i class="lg-line lg-base"></i>Cartera Actual</span>
-              <span><i class="lg-band"></i>Rango Esperado (P15-P85)</span>
-              <span><i class="lg-line lg-th"></i>Umbral del Perfil</span>
-            </div>
-            <div id="pfDynamicCharts" class="pf-charts-grid-2x2"></div>
-          </details>
-        </div>
-
-        <div class="white-card" style="margin-top:12px;">
+        <!-- VISUAL PORTFOLIO HOLDINGS GALLERY (REPLACES BULKY EXCEL TABLE) -->
+        <div class="white-card" style="margin-top:14px;">
           <div class="orders-head">
             <div>
-              <h3>Posiciones en Cartera (Editables)</h3>
-              <p class="muted-sm">Ajusta cantidades, liquidez o incorpora activos para recalcular el impacto pre-trade sobre tu cartera real.</p>
+              <h3>Portfolio Holdings</h3>
+              <p class="muted-sm">Visual weight allocation against your single-stock cap. Adjust shares or cash directly to recalculate every chart live.</p>
             </div>
-            <div class="cash-editor-box">
-              <label class="ib-label" style="margin:0;">CASH DISPONIBLE (USD)</label>
-              <input id="pfCashInput" type="number" step="500" value="18500" class="m-num-input" style="width:100px;" />
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div class="cash-editor-box">
+                <label class="ib-label" style="margin:0;">CASH (USD)</label>
+                <input id="pfCashInput" type="number" step="500" value="18500" class="m-num-input" style="width:108px;" />
+              </div>
+              <button type="button" id="btnToggleAddHolding" class="ib-btn-blue">+ Add Position</button>
             </div>
           </div>
-          <div id="pfHoldingsTableWrap" class="orders-table-wrap"></div>
-          <div class="add-holding-row">
-            <input id="addHoldSym" type="text" class="ib-input" placeholder="Ticker (ej. GOOGL, KO, BTC-USD)" style="max-width:210px;" />
-            <input id="addHoldShares" type="number" min="1" step="1" value="20" class="ib-input" placeholder="Acciones" style="max-width:100px;" />
-            <input id="addHoldPrice" type="number" min="1" step="1" value="175" class="ib-input" placeholder="Precio USD" style="max-width:110px;" />
-            <button type="button" id="btnAddHolding" class="ib-btn-outline-sm">+ Añadir Posición</button>
+
+          <!-- COLLAPSIBLE COMPACT ADD-POSITION COMPOSER -->
+          <div id="addHoldingComposer" class="add-holding-composer hidden">
+            <input id="addHoldSym" type="text" class="ib-input" placeholder="Ticker (e.g. GOOGL, KO, BTC-USD)" style="max-width:220px;" />
+            <input id="addHoldShares" type="number" min="1" step="1" value="20" class="ib-input" placeholder="Shares" style="max-width:105px;" />
+            <input id="addHoldPrice" type="number" min="1" step="1" value="175" class="ib-input" placeholder="Ref. Price ($)" style="max-width:120px;" />
+            <button type="button" id="btnAddHolding" class="ib-btn-blue">Add to Portfolio</button>
           </div>
+
+          <div id="pfHoldingsTableWrap" class="holdings-visual-grid"></div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 3: ÓRDENES ACTIVAS EN VIVO -->
+      <!-- SUB-VIEW 3: LIVE WORKING ORDERS -->
       <div id="viewOrders" class="subview-panel hidden">
         <div class="white-card">
           <div class="orders-head">
             <div>
-              <h3>Órdenes Activas en Vigilancia</h3>
-              <p class="muted-sm">Órdenes sintéticas monitorizadas cada 15 segundos frente a datos de mercado en tiempo real.</p>
+              <h3>Working Synthetic Orders</h3>
+              <p class="muted-sm">Orders monitored every 15 seconds against live market microstructure.</p>
             </div>
-            <button id="btnRefreshLive" class="ib-btn-outline-sm">Actualizar Cotización</button>
+            <button id="btnRefreshLive" class="ib-btn-outline-sm">Refresh Quote</button>
           </div>
           <div id="ordersTableWrap" class="orders-table-wrap">
-            <p class="empty-state">No hay órdenes activas. Configura el Order Ticket a la derecha y selecciona <strong>Buy Order</strong>.</p>
+            <p class="empty-state">No working orders yet. Configure the Order Ticket on the right and select <strong>Buy Order</strong>.</p>
           </div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 4: CONSOLA EJECUTIVA B2B PARA BRÓKERS (INTERFAZ FULL-WIDTH) -->
+      <!-- SUB-VIEW 4: B2B EXECUTIVE CONSOLE (BROKER ROI & MiFID II AUDIT) -->
       <div id="viewExecutive" class="subview-panel hidden">
         <div class="page-bridge-bar">
           <div>
-            <span class="exec-eyebrow" style="margin-bottom:3px;">CONSOLA B2B PARA BRÓKERS · ROI &amp; COMPLIANCE MiFID II</span>
-            <h2>Impacto de Negocio y Auditoría Regulatoria</h2>
-            <p class="muted-sm" style="margin:0;">Vista ejecutiva separada para demostrar preservación de volumen, retención LTV y recibos criptográficos SHA-256.</p>
+            <span class="exec-eyebrow" style="margin-bottom:3px;">B2B BROKER CONSOLE · ROI &amp; MiFID II COMPLIANCE</span>
+            <h2>Unit Economics &amp; Regulatory Audit Trail</h2>
+            <p class="muted-sm" style="margin:0;">Executive simulator proving 99.64% volume retention, LTV uplift, and deterministic SHA-256 receipts.</p>
           </div>
-          <button type="button" id="btnBackToTradeFromExec" class="ib-btn-blue">&larr; Volver a Trade</button>
+          <button type="button" id="btnBackToTradeFromExec" class="ib-btn-blue">&larr; Back to Trade</button>
         </div>
         <div class="white-card exec-hero-card">
           <div class="orders-head">
             <div>
               <span class="exec-eyebrow">B2B BROKER BUSINESS CASE · P&amp;L &amp; VOLUME RETENTION</span>
-              <h3>Simulador de Impacto Financiero para Brókers (CPO / CFO / CRO)</h3>
-              <p class="muted-sm">Introduce las métricas de tu bróker para cuantificar volumen preservado, retención de LTV, ahorro en margen y monetización de tier Premium.</p>
+              <h3>Broker Financial Impact Simulator (CPO / CFO / CRO)</h3>
+              <p class="muted-sm">Enter brokerage scale parameters to model preserved limit volume, LTV retention, margin relief, and Premium tier ARR.</p>
             </div>
           </div>
 
           <div class="exec-inputs-grid">
             <div>
-              <label class="ib-label">CUENTAS RETAIL ACTIVAS</label>
+              <label class="ib-label">ACTIVE RETAIL ACCOUNTS</label>
               <input id="roiAccounts" type="number" step="25000" min="1000" value="250000" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">VOLUMEN MENSUAL LIMIT ORDERS ($M)</label>
+              <label class="ib-label">MONTHLY LIMIT VOLUME ($M)</label>
               <input id="roiVolMusd" type="number" step="50" min="5" value="850" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">INGRESO MEDIO / COMISIÓN (BPS)</label>
+              <label class="ib-label">AVG REVENUE / FEE (BPS)</label>
               <input id="roiFeeBps" type="number" step="0.5" min="1" value="6.5" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">USO MODOS ADAPTATIVOS (<strong id="lblRoiProPct">85%</strong>)</label>
-              <input id="roiProPct" type="range" min="0" max="100" step="5" value="85" style="width:100%;accent-color:#1d59c9;margin-top:6px;" />
+              <label class="ib-label">ADAPTIVE MODES ADOPTION (<strong id="lblRoiProPct">85%</strong>)</label>
+              <input id="roiProPct" type="range" min="0" max="100" step="5" value="85" class="atelier-range" />
             </div>
             <div>
-              <label class="ib-label">ADOPCIÓN TIER PREMIUM (<strong id="lblRoiPremPct">6.5%</strong>)</label>
-              <input id="roiPremPct" type="range" min="0" max="20" step="0.5" value="6.5" style="width:100%;accent-color:#1d59c9;margin-top:6px;" />
+              <label class="ib-label">PREMIUM TIER ADOPTION (<strong id="lblRoiPremPct">6.5%</strong>)</label>
+              <input id="roiPremPct" type="range" min="0" max="20" step="0.5" value="6.5" class="atelier-range" />
             </div>
             <div>
-              <label class="ib-label">CUENTAS CON MARGEN (<strong id="lblRoiMarginPct">22%</strong>)</label>
-              <input id="roiMarginPct" type="range" min="0" max="60" step="2" value="22" style="width:100%;accent-color:#1d59c9;margin-top:6px;" />
+              <label class="ib-label">MARGIN ACCOUNTS (<strong id="lblRoiMarginPct">22%</strong>)</label>
+              <input id="roiMarginPct" type="range" min="0" max="60" step="2" value="22" class="atelier-range" />
             </div>
           </div>
 
           <div class="exec-kpi-grid">
             <div class="exec-kpi-box highlight">
-              <span>Impacto Neto Anual P&amp;L Bróker</span>
+              <span>Net Annual Broker P&amp;L Uplift</span>
               <strong id="kpiNetImpact">--</strong>
-              <small>LTV retenido + Margen + ARR - coste residual</small>
+              <small>Retained LTV + Margin relief + ARR - residual drag</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Volumen de Órdenes Preservado</span>
+              <span>Limit Order Volume Retained</span>
               <strong id="kpiVolPreserved">--</strong>
-              <small id="kpiFeeRecovered">Comisiones recuperadas vs cancelación ciega</small>
+              <small id="kpiFeeRecovered">Fees recovered vs. naive cancellation</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Capital de Clientes Protegido / Año</span>
+              <span>Client Capital Protected / Yr</span>
               <strong id="kpiClientSaved">--</strong>
-              <small id="kpiAccountsSaved">-- cuentas retenidas</small>
+              <small id="kpiAccountsSaved">-- accounts retained</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Ahorro Margin Bad-Debt + Tier ARR</span>
+              <span>Margin Bad-Debt Relief + ARR</span>
               <strong id="kpiArrAndMargin">--</strong>
-              <small id="kpiPremSubs">-- suscriptores Premium</small>
+              <small id="kpiPremSubs">-- Premium subscribers</small>
             </div>
           </div>
 
           <div id="execThesisBox" class="exec-thesis-box">--</div>
         </div>
 
-        <div class="white-card" style="margin-top:12px;">
+        <div class="white-card" style="margin-top:14px;">
           <div class="orders-head">
             <div>
-              <h3>Registro Regulatorio Inmutable (MiFID II Art. 27 · Best Execution)</h3>
-              <p class="muted-sm">Cada decisión de ejecución emite un recibo determinista verificable mediante hash criptográfico SHA-256.</p>
+              <h3>Immutable Regulatory Ledger (MiFID II Art. 27 · Best Execution)</h3>
+              <p class="muted-sm">Every execution decision emits a deterministic receipt verifiable via SHA-256 cryptographic hash.</p>
             </div>
-            <button type="button" id="btnExportAuditJson" class="ib-btn-outline-sm">Exportar Auditoría JSON</button>
+            <button type="button" id="btnExportAuditJson" class="ib-btn-outline-sm">Export Audit JSON</button>
           </div>
           <div id="auditLogTableWrap" class="orders-table-wrap">
-            <p class="empty-state">Ejecuta una simulación para generar recibos criptográficos auditables.</p>
+            <p class="empty-state">Run a simulation to generate auditable cryptographic receipts.</p>
           </div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 6: LIVE LAB (ALPACA PAPER TRADING + BENCHMARK HISTÓRICO REAL) -->
+      <!-- SUB-VIEW 6: LIVE LAB (ALPACA PAPER TRADING + 2Y BENCHMARK) -->
       <div id="viewLiveLab" class="subview-panel hidden">
-        <!-- BLOQUE A: CONEXIÓN REAL ALPACA PAPER TRADING -->
         <div class="white-card">
           <div class="orders-head">
             <div>
-              <h3>Conexión Real · Alpaca Markets Paper Trading (Acciones EE.UU. · $100,000 Virtuales)</h3>
-              <p class="muted-sm">Conecta tus claves gratuitas de Paper Trading para lanzar órdenes sintéticas A/B reales, medir el spread real de mercado y enrutar ejecuciones verificables a Alpaca.</p>
+              <h3>Live Connection · Alpaca Markets Paper Trading (US Equities · $100,000 Virtual)</h3>
+              <p class="muted-sm">Connect free Paper Trading keys to run out-of-sample A/B shadow orders, capture live Bid/Ask spreads, and route real executions to Alpaca.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
-              <span id="alpacaStatusPill" class="pill pill-amber">DESCONECTADO</span>
-              <button type="button" id="btnPollShadowOrders" class="ib-btn-outline-sm">Evaluar Órdenes Ahora</button>
-              <button type="button" id="btnBackTradeFromLab" class="ib-btn-outline-sm">&larr; Volver a Trade</button>
+              <span id="alpacaStatusPill" class="pill pill-amber">DISCONNECTED</span>
+              <button type="button" id="btnPollShadowOrders" class="ib-btn-outline-sm">Evaluate Orders Now</button>
+              <button type="button" id="btnBackTradeFromLab" class="ib-btn-outline-sm">&larr; Back to Trade</button>
             </div>
           </div>
 
@@ -629,56 +974,54 @@
             </div>
             <div>
               <label class="ib-label">ALPACA PAPER SECRET KEY</label>
-              <input id="inpAlpacaSecret" type="password" class="ib-input" placeholder="Tu Secret Key de Paper Trading" autocomplete="off" />
+              <input id="inpAlpacaSecret" type="password" class="ib-input" placeholder="Your Paper Trading Secret Key" autocomplete="off" />
             </div>
             <div style="display:flex;align-items:flex-end;gap:8px;">
-              <button type="button" id="btnConnectAlpaca" class="ib-btn-blue" style="height:36px;">Conectar Alpaca Paper</button>
-              <button type="button" id="btnDisconnectAlpaca" class="ib-btn-outline-sm hidden" style="height:36px;">Desconectar</button>
+              <button type="button" id="btnConnectAlpaca" class="ib-btn-blue" style="height:36px;">Connect Alpaca Paper</button>
+              <button type="button" id="btnDisconnectAlpaca" class="ib-btn-outline-sm hidden" style="height:36px;">Disconnect</button>
             </div>
           </div>
           <div id="alpacaConnectMsg" class="muted-sm" style="margin-top:8px;">
-            Consigue tus claves gratis en 2 min en <strong>app.alpaca.markets</strong> (modo <em>Paper Trading</em>, sin tarjeta). Las claves se guardan solo localmente y nunca se suben a GitHub.
+            Create free Paper Trading keys in 2 min at <strong>app.alpaca.markets</strong> (no card required). Keys stay local and are never uploaded.
           </div>
 
-          <!-- KPI DE CUENTA REAL ALPACA PAPER -->
           <div id="alpacaAccountStrip" class="exec-kpi-grid hidden" style="margin-top:12px;">
             <div class="exec-kpi-box highlight">
-              <span>Equity Cuenta Alpaca Paper</span>
+              <span>Alpaca Paper Equity</span>
               <strong id="alpEquity">--</strong>
-              <small id="alpAccountNum">Cuenta --</small>
+              <small id="alpAccountNum">Account --</small>
             </div>
             <div class="exec-kpi-box">
               <span>Buying Power / Cash</span>
               <strong id="alpCash">--</strong>
-              <small id="alpClockLbl">Mercado: --</small>
+              <small id="alpClockLbl">Market: --</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Órdenes Shadow A/B Registradas</span>
+              <span>A/B Shadow Orders Logged</span>
               <strong id="alpShadowCount">0</strong>
-              <small id="alpRoutedCount">0 enrutadas a Alpaca</small>
+              <small id="alpRoutedCount">0 routed to Alpaca</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Ahorro Real Acumulado (A/B)</span>
+              <span>Cumulative A/B Savings</span>
               <strong id="alpTotalSaved">$0.00</strong>
-              <small id="alpAvgVolPres">Vol. preservado: 100%</small>
+              <small id="alpAvgVolPres">Broker vol. retained: 100%</small>
             </div>
           </div>
 
-          <!-- LANZADOR RÁPIDO DE ORDEN A/B SHADOW -->
           <div class="lab-order-bar">
             <div class="lab-ob-field">
               <label class="ib-label">TICKER</label>
               <input id="labSym" type="text" class="ib-input" value="NVDA" />
             </div>
             <div class="lab-ob-field">
-              <label class="ib-label">LADO</label>
+              <label class="ib-label">SIDE</label>
               <select id="labSide" class="ib-select">
                 <option value="BUY">BUY</option>
                 <option value="SELL">SELL</option>
               </select>
             </div>
             <div class="lab-ob-field">
-              <label class="ib-label">CANTIDAD</label>
+              <label class="ib-label">QUANTITY</label>
               <input id="labQty" type="number" min="1" step="1" value="10" class="ib-input" />
             </div>
             <div class="lab-ob-field">
@@ -686,175 +1029,169 @@
               <input id="labLimitPx" type="number" step="0.5" value="130" class="ib-input" />
             </div>
             <div class="lab-ob-field">
-              <label class="ib-label">MODO SHIELDORDER</label>
+              <label class="ib-label">SHIELDORDER MODE</label>
               <select id="labMode" class="ib-select">
-                <option value="ADAPTIVE_AUTO" selected>Auto Adaptativo (3 Zonas)</option>
-                <option value="SMART_TRANCHES">Tramos Adaptativos (30/35/35)</option>
-                <option value="TRAILING_FLOOR">Suelo Dinámico Flex</option>
-                <option value="INVALIDATE">Invalidar Orden</option>
-                <option value="REQUIRE_CONFIRMATION">Confirmación Móvil</option>
+                <option value="ADAPTIVE_AUTO" selected>Adaptive Auto (3-Zone)</option>
+                <option value="SMART_TRANCHES">Metric Tranches (30/35/35)</option>
+                <option value="TRAILING_FLOOR">Trailing Floor Flex</option>
+                <option value="INVALIDATE">Invalidate Order</option>
+                <option value="REQUIRE_CONFIRMATION">Mobile Confirmation</option>
               </select>
             </div>
             <div class="lab-ob-field" style="display:flex;align-items:flex-end;">
-              <button type="button" id="btnCreateShadowOrder" class="ib-btn-blue" style="height:36px;width:100%;">Lanzar Experimento A/B</button>
+              <button type="button" id="btnCreateShadowOrder" class="ib-btn-blue" style="height:36px;width:100%;">Launch A/B Experiment</button>
             </div>
           </div>
 
           <div id="shadowOrdersTableWrap" class="orders-table-wrap" style="margin-top:12px;">
-            <p class="empty-state">Aún no hay experimentos A/B registrados. Lanza una orden arriba o inicia una cesta diaria del Forward Test.</p>
+            <p class="empty-state">No A/B experiments logged yet. Submit an order above or seed a daily Forward Test basket.</p>
           </div>
         </div>
 
-        <!-- BLOQUE A2: FORWARD TEST AUTOMATIZADO EN VIVO (TRACK RECORD 2-4 SEMANAS · ALPACA PAPER) -->
         <div class="white-card" style="margin-top:14px;">
           <div class="orders-head">
             <div>
-              <span class="exec-eyebrow" style="margin-bottom:3px;">LIVE OUT-OF-SAMPLE TRACK RECORD · TRAMOS REALES 30/35/35 + EARNINGS GUARD</span>
-              <h3>Forward Test Diario Automatizado (Alpaca Paper Trading)</h3>
-              <p class="muted-sm">Lanza cestas diarias sobre acciones líquidas EE.UU., vigila spreads reales Bid/Ask en segundo plano, ejecuta tramos parciales 30/35/35 en Alpaca y guarda recibos SHA-256 exportables para reuniones B2B.</p>
+              <span class="exec-eyebrow" style="margin-bottom:3px;">LIVE OUT-OF-SAMPLE TRACK RECORD · REAL 30/35/35 TRANCHES + EARNINGS GUARD</span>
+              <h3>Automated Daily Forward Test (Alpaca Paper)</h3>
+              <p class="muted-sm">Seeds daily limit baskets across liquid US equities, polls live Bid/Ask spreads in the background, routes real 30/35/35 child orders, and exports SHA-256 CSV track records.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <span id="fwdAutopilotPill" class="pill pill-slate">AUTOPILOT EN PAUSA</span>
-              <button type="button" id="btnToggleAutopilot" class="ib-btn-blue">Activar Autopilot</button>
-              <button type="button" id="btnSeedForwardNow" class="ib-btn-outline-sm">Lanzar Cesta Hoy</button>
-              <a href="/api/v1/forward-test/export-csv" target="_blank" class="ib-btn-outline-sm" style="text-decoration:none;display:inline-flex;align-items:center;">Exportar Track Record CSV</a>
+              <span id="fwdAutopilotPill" class="pill pill-slate">AUTOPILOT PAUSED</span>
+              <button type="button" id="btnToggleAutopilot" class="ib-btn-blue">Enable Autopilot</button>
+              <button type="button" id="btnSeedForwardNow" class="ib-btn-outline-sm">Seed Basket Today</button>
+              <a href="/api/v1/forward-test/export-csv" target="_blank" class="ib-btn-outline-sm" style="text-decoration:none;display:inline-flex;align-items:center;">Export Track Record CSV</a>
             </div>
           </div>
 
           <div class="fwd-config-grid">
             <div>
-              <label class="ib-label">NOCIONAL / ORDEN ($)</label>
+              <label class="ib-label">NOTIONAL / ORDER ($)</label>
               <input id="fwdNotional" type="number" min="250" max="25000" step="250" value="2000" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">DESCUENTO LÍMITE (%)</label>
+              <label class="ib-label">LIMIT DISCOUNT (%)</label>
               <input id="fwdDiscount" type="number" min="0.2" max="15" step="0.2" value="1.8" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">VIGILANCIA (SEG.)</label>
+              <label class="ib-label">POLL INTERVAL (SEC)</label>
               <input id="fwdPollSec" type="number" min="15" max="900" step="15" value="60" class="ib-input" />
             </div>
             <div>
-              <label class="ib-label">MODO EJECUCIÓN</label>
+              <label class="ib-label">EXECUTION MODE</label>
               <select id="fwdMode" class="ib-select">
-                <option value="ADAPTIVE_AUTO" selected>Auto Adaptativo (3 Zonas)</option>
-                <option value="SMART_TRANCHES">Tramos 30/35/35</option>
-                <option value="TRAILING_FLOOR">Suelo Dinámico Flex</option>
-                <option value="INVALIDATE">Invalidar Orden</option>
+                <option value="ADAPTIVE_AUTO" selected>Adaptive Auto (3-Zone)</option>
+                <option value="SMART_TRANCHES">Tranches 30/35/35</option>
+                <option value="TRAILING_FLOOR">Trailing Floor Flex</option>
+                <option value="INVALIDATE">Invalidate Order</option>
               </select>
             </div>
             <div style="grid-column: span 2;">
-              <label class="ib-label">UNIVERSO DE ACCIONES (SEPARADAS POR COMA)</label>
+              <label class="ib-label">EQUITY UNIVERSE (COMMA-SEPARATED)</label>
               <input id="fwdTickers" type="text" class="ib-input" value="NVDA, TSLA, AAPL, MSFT, META, AMZN, AMD, ASML, GOOGL, SMCI, INTC, NFLX, JPM, COIN, PLTR" />
             </div>
           </div>
 
           <label class="guard-chk-row" style="margin-top:8px;">
             <input type="checkbox" id="chkFwdAutoSeed" checked />
-            <span>Sembrar cesta diaria automáticamente en cada apertura oficial de NYSE/NASDAQ (según reloj Alpaca)</span>
+            <span>Automatically seed daily basket at official NYSE/NASDAQ open (via Alpaca market clock)</span>
           </label>
 
-          <div id="fwdStatusMsg" class="muted-sm" style="margin-top:8px;">
-            Cargando estado del Forward Test automatizado...
-          </div>
+          <div id="fwdStatusMsg" class="muted-sm" style="margin-top:8px;">Loading automated Forward Test status...</div>
 
           <div class="exec-kpi-grid" style="margin-top:10px;">
             <div class="exec-kpi-box">
-              <span>Sesiones Registradas</span>
+              <span>Logged Sessions</span>
               <strong id="fwdSessionsCount">0</strong>
-              <small id="fwdLastPollLbl">Última evaluación: --</small>
+              <small id="fwdLastPollLbl">Last evaluation: --</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Distribución 3 Zonas (Toques)</span>
+              <span>3-Zone Distribution (Touches)</span>
               <strong id="fwdZonesBreakdown">Z1: 0 · Z2: 0 · Z3: 0</strong>
-              <small id="fwdTouchedLbl">0 toques reales en vivo</small>
+              <small id="fwdTouchedLbl">0 live touches</small>
             </div>
             <div class="exec-kpi-box">
-              <span>Tramos Reales 30/35/35 Enviados</span>
+              <span>Real 30/35/35 Tranches Routed</span>
               <strong id="fwdTranchesTotal">0</strong>
-              <small id="fwdAvgSpreadLbl">Spread medio real: --</small>
+              <small id="fwdAvgSpreadLbl">Avg live spread: --</small>
             </div>
             <div class="exec-kpi-box highlight">
-              <span>Track Record Acumulado (A/B)</span>
+              <span>Cumulative Track Record (A/B)</span>
               <strong id="fwdNetSaved">$0.00</strong>
-              <small id="fwdVolPreservedLbl">Vol. bróker preservado: 100%</small>
+              <small id="fwdVolPreservedLbl">Broker vol. retained: 100%</small>
             </div>
           </div>
 
           <div id="fwdSessionsTableWrap" class="orders-table-wrap" style="margin-top:10px;"></div>
         </div>
 
-        <!-- BLOQUE B: ESTUDIO CUANTITATIVO HISTÓRICO MASIVO (DATOS REALES 2 AÑOS · 20 ACCIONES) -->
         <div class="white-card" style="margin-top:14px;">
           <div class="orders-head">
             <div>
-              <h3>Estudio Cuantitativo Histórico Real (20 Acciones EE.UU. · Últimos 2 Años · Zero Look-Ahead Bias)</h3>
-              <p class="muted-sm">Simulación sistemática sobre velas reales NYSE/NASDAQ ($10,000/orden, descuentos -2.5%, -4.5%, -7.0%) comparando Limit Estándar frente a los modos de ShieldOrder.</p>
+              <h3>Real Historical Quantitative Study (20 US Equities · 2 Years · Zero Look-Ahead Bias)</h3>
+              <p class="muted-sm">Systematic simulation across NYSE/NASDAQ bars ($10,000/order, -2.5%, -4.5%, -7.0% discounts) benchmarking Blind Limit vs. ShieldOrder modes.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
-              <button type="button" id="btnRunBenchmark" class="ib-btn-blue">Ejecutar Benchmark Real</button>
-              <a href="/api/v1/benchmark/export-csv" target="_blank" id="btnExportBmkCsv" class="ib-btn-outline-sm" style="text-decoration:none;display:inline-flex;align-items:center;">Exportar CSV</a>
+              <button type="button" id="btnRunBenchmark" class="ib-btn-blue">Run Historical Benchmark</button>
+              <a href="/api/v1/benchmark/export-csv" target="_blank" id="btnExportBmkCsv" class="ib-btn-outline-sm" style="text-decoration:none;display:inline-flex;align-items:center;">Export CSV</a>
             </div>
           </div>
 
-          <div id="benchmarkStatusMsg" class="muted-sm" style="margin-bottom:10px;">
-            Cargando último estudio guardado en base de datos SQLite...
-          </div>
+          <div id="benchmarkStatusMsg" class="muted-sm" style="margin-bottom:10px;">Loading latest study from SQLite...</div>
 
           <div id="benchmarkResultsWrap" class="hidden">
             <div class="exec-kpi-grid">
               <div class="exec-kpi-box highlight">
-                <span>Órdenes Reales Evaluadas</span>
+                <span>Real Orders Evaluated</span>
                 <strong id="bmkTotalOrders">--</strong>
-                <small id="bmkTouchesLbl">-- toques · -- eventos tóxicos</small>
+                <small id="bmkTouchesLbl">-- touches · -- toxic events</small>
               </div>
               <div class="exec-kpi-box">
-                <span>Ahorro Neto (Tramos / Suelo)</span>
+                <span>Net Savings (Tranches / Floor)</span>
                 <strong id="bmkSavedPro">--</strong>
-                <small id="bmkSavedInv">Modo Invalidar: --</small>
+                <small id="bmkSavedInv">Invalidate mode: --</small>
               </div>
               <div class="exec-kpi-box">
-                <span>Mejora Rentabilidad (Eventos Tóxicos 20d)</span>
+                <span>20D Return Lift (Toxic Events)</span>
                 <strong id="bmkAlpha20d">--</strong>
-                <small id="bmkDdRed">Reducción Max Drawdown: --</small>
+                <small id="bmkDdRed">Max Drawdown reduction: --</small>
               </div>
               <div class="exec-kpi-box">
-                <span>Volumen Preservado Bróker / Precisión</span>
+                <span>Broker Vol. Retained / Precision</span>
                 <strong id="bmkVolPres">--</strong>
-                <small id="bmkPrecision">Precisión detección tóxica: --</small>
+                <small id="bmkPrecision">Toxic detection precision: --</small>
               </div>
             </div>
 
             <div class="lab-tables-grid">
               <div>
-                <h4 class="lab-subhead">Comparativa en Eventos Tóxicos Detectados (donde actúa ShieldOrder)</h4>
+                <h4 class="lab-subhead">Detected Toxic Events Comparison (Active ShieldOrder)</h4>
                 <div id="bmkToxicCompWrap" class="orders-table-wrap"></div>
               </div>
               <div>
-                <h4 class="lab-subhead">Comparativa Global (Todos los Toques · Sanos + Tóxicos)</h4>
+                <h4 class="lab-subhead">Global Comparison (All Touches · Healthy + Toxic)</h4>
                 <div id="bmkOverallCompWrap" class="orders-table-wrap"></div>
               </div>
             </div>
 
-            <h4 class="lab-subhead" style="margin-top:16px;">Top Casos Históricos Reales con Mayor Ahorro ($10,000 por orden)</h4>
+            <h4 class="lab-subhead" style="margin-top:16px;">Top Historical Events by Client Savings ($10,000 / order)</h4>
             <div id="bmkTopCasesWrap" class="orders-table-wrap"></div>
           </div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 5: PAYLOAD B2B OMS (MODO PRO) -->
+      <!-- SUB-VIEW 5: B2B OMS JSON PAYLOAD (PRO MODE) -->
       <div id="viewOmsJson" class="subview-panel hidden">
         <div class="white-card">
-          <h3>Integración B2B · Payload JSON OMS (Protocolo smart-oms/v5.0)</h3>
-          <p class="muted-sm">Respuesta estructurada en &lt;1 ms devuelta por <code>POST /api/v1/b2b/evaluate-order</code> incluyendo zona adaptativa, microestructura L1/L2 y recibo criptográfico MiFID II:</p>
+          <h3>B2B Integration · OMS JSON Payload (Protocol smart-oms/v5.0)</h3>
+          <p class="muted-sm">Sub-millisecond structured response returned by <code>POST /api/v1/b2b/evaluate-order</code> including adaptive zone, L1/L2 telemetry, and MiFID II receipt:</p>
           <pre id="omsJsonPre" class="oms-pre"></pre>
         </div>
       </div>
     </div>
 
-    <!-- COLUMNA DERECHA: ORDER TICKET ESTILO INTERACTIVE BROKERS -->
+    <!-- RIGHT COLUMN: ATELIER ORDER TICKET + ANCHORED SHIELDORDER POPOVER -->
     <aside class="right-ticket">
-      <div class="ib-quick-buy-sell">
+      <div class="ib-quick-buy-sell hidden">
         <button id="quickBuyBtn" class="btn-ib-buy active">Buy</button>
         <button id="quickSellBtn" class="btn-ib-sell">Sell</button>
       </div>
@@ -908,116 +1245,138 @@
             </div>
           </div>
 
-          <!-- MÓDULO INTEGRADO SHIELDORDER -->
+          <!-- COMPACT SHIELDORDER CARD + ANCHORED FLOATING POPOVER -->
           <div class="shield-plugin-box" id="shieldPluginBox">
-            <label class="shield-checkbox-row">
-              <input type="checkbox" id="chkShieldEnabled" checked />
-              <span class="shield-chk-title">ShieldOrder Context Protection</span>
-              <span class="shield-b2b-pill">ALGO</span>
-            </label>
+            <div class="shield-compact-top">
+              <label class="shield-checkbox-row">
+                <input type="checkbox" id="chkShieldEnabled" checked />
+                <span class="shield-chk-title">ShieldOrder Protection</span>
+                <span class="shield-b2b-pill">ALGO</span>
+              </label>
+              <button type="button" id="btnToggleShieldPopover" class="shield-pop-trigger" title="Open 3-Zone strategy & 5-metric calibration">
+                <span>Configure</span>
+                <span class="sp-arr">&#8599;</span>
+              </button>
+            </div>
+            <div class="shield-compact-summary">
+              <span id="shieldCompactModeLbl">Adaptive Auto (3-Zone)</span>
+              <span class="sc-dot">&middot;</span>
+              <span id="ticketMetricsBadge" class="t-met-badge">Auto (σ)</span>
+            </div>
+            <div id="autoSigmaHint" class="auto-sigma-hint">
+              Auto-calibrated to the live volatility regime of <strong>ASML</strong>.
+            </div>
 
-            <div id="shieldControlsBody" class="shield-controls">
-              <div id="shieldActionLabel" class="shield-sub-label">Si el precio llega en desplome anómalo:</div>
-              <div class="action-seg action-seg-2x2" id="modeSeg">
-                <button type="button" class="seg-btn seg-full active" data-mode="ADAPTIVE_AUTO" title="Motor 3 Zonas validado: Zona 1 ejecuta 100%, Zona 2 Suelo Dinámico Flex (+1.8%), Zona 3 Tramos Graduales 30/35/35 por métricas">Auto Adaptativo (3 Zonas · Recomendado)</button>
-                <button type="button" class="seg-btn" data-mode="SMART_TRANCHES" title="Divide la entrada en 3 tramos (30/35/35) según se enfrían las métricas; preserva volumen del bróker">Tramos 30/35/35</button>
-                <button type="button" class="seg-btn" data-mode="TRAILING_FLOOR" title="Persigue el desplome con suelo dinámico causal (+1.8% rebote, +3% flex cap)">Suelo Dinámico</button>
-                <button type="button" class="seg-btn" data-mode="INVALIDATE" title="Cancela la orden automáticamente para proteger el 100% de la liquidez">Invalidar Orden</button>
-                <button type="button" class="seg-btn" data-mode="REQUIRE_CONFIRMATION" title="Congela temporalmente y solicita confirmación móvil al inversor">Confirmación Móvil</button>
-              </div>
-
-              <div class="shield-sub-label">Calibración de sensibilidad:</div>
-              <div class="preset-seg preset-seg-5" id="presetSeg">
-                <button type="button" class="pseg-btn active" data-preset="AUTO_SIGMA" title="Calibra umbrales automáticamente a la volatilidad real (σ) de este activo">Auto (σ)</button>
-                <button type="button" class="pseg-btn" data-preset="CONSERVATIVE">Conserv.</button>
-                <button type="button" class="pseg-btn" data-preset="MODERATE">Moderado</button>
-                <button type="button" class="pseg-btn" data-preset="AGGRESSIVE">Agresivo</button>
-                <button type="button" class="pseg-btn" data-preset="CUSTOM">Manual</button>
-              </div>
-
-              <!-- RESUMEN CALMO DE AUTO-CALIBRACIÓN -->
-              <div id="autoSigmaHint" class="auto-sigma-hint">
-                Calibrado automáticamente al régimen de volatilidad de <strong>ASML</strong>.
-              </div>
-
-              <!-- AJUSTE ÚNICO DE LAS 5 MÉTRICAS (PLEGADO POR DEFECTO, CON GRADIENTE VERDE-AMARILLO-ROJO) -->
-              <details id="ticketMetricsDetails" class="ticket-metrics-accordion">
-                <summary>
-                  <span>Personalizar 5 métricas (gradiente de probabilidad)</span>
-                  <span id="ticketMetricsBadge" class="t-met-badge">Auto (σ)</span>
-                </summary>
-                <div id="customSliders" class="custom-sliders">
-                  <div class="prob-legend-mini">
-                    <span><i class="leg-dot leg-green"></i>Probable</span>
-                    <span class="prob-leg-grad"></span>
-                    <span><i class="leg-dot leg-amber"></i>Mod.</span>
-                    <span><i class="leg-dot leg-red"></i>Extremo</span>
-                  </div>
-                  <div class="sl-item" data-mkey="velocity">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="velocity" checked /><span>1. Velocidad (<em id="lblWin">60</em>m)</span></label>
-                      <div class="sl-right"><strong id="lblDrop">4.0%</strong><span id="probTickVelocity" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slDrop" class="prob-range" data-mkey="velocity" type="range" min="0.5" max="15.0" step="0.5" value="4.0" />
-                  </div>
-                  <div class="sl-item" data-mkey="rvol">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="rvol" checked /><span>2. Volumen Relativo (RVOL)</span></label>
-                      <div class="sl-right"><strong id="lblRvol">2.5x</strong><span id="probTickRvol" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slRvol" class="prob-range" data-mkey="rvol" type="range" min="0.5" max="6.0" step="0.1" value="2.5" />
-                  </div>
-                  <div class="sl-item" data-mkey="atr">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="atr" checked /><span>3. Volatilidad (ATR)</span></label>
-                      <div class="sl-right"><strong id="lblAtr">2.5x</strong><span id="probTickAtr" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slAtr" class="prob-range" data-mkey="atr" type="range" min="0.4" max="6.0" step="0.1" value="2.5" />
-                  </div>
-                  <div class="sl-item" data-mkey="rsi">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="rsi" checked /><span>4. Momentum RSI (14)</span></label>
-                      <div class="sl-right"><strong id="lblRsi">28</strong><span id="probTickRsi" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slRsi" class="prob-range" data-mkey="rsi" type="range" min="10" max="75" step="1" value="28" />
-                  </div>
-                  <div class="sl-item" data-mkey="divergence">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="divergence" checked /><span>5. Divergencia vs Índice</span></label>
-                      <div class="sl-right"><strong id="lblDiv">3.5%</strong><span id="probTickDivergence" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slDiv" class="prob-range" data-mkey="divergence" type="range" min="0.2" max="12.0" step="0.2" value="3.5" />
-                  </div>
-                  <div class="sl-item pro-only" data-mkey="gap">
-                    <div class="sl-head">
-                      <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="gap" checked /><span>6. Gap Apertura máx.</span></label>
-                      <div class="sl-right"><strong id="lblGap">3.5%</strong><span id="probTickGap" class="sl-prob-tag zone-amber">--%</span></div>
-                    </div>
-                    <input id="slGap" class="prob-range" data-mkey="gap" type="range" min="0.5" max="10.0" step="0.5" value="3.5" />
-                  </div>
-                  <div class="sl-item pro-only">
-                    <div class="sl-head"><span>Ventana temporal</span><strong id="lblWinVal">60 min</strong></div>
-                    <input id="slWin" type="range" min="15" max="180" step="15" value="60" />
-                  </div>
-                  <div class="sl-item pro-only">
-                    <div class="sl-head"><span>Umbral Toxicidad (Tail-Precision)</span><strong id="lblTox">75/100</strong></div>
-                    <input id="slTox" type="range" min="25" max="90" step="5" value="75" />
-                  </div>
-                  <label class="guard-chk-row pro-only">
-                    <input type="checkbox" id="chkEarningsGuard" checked />
-                    <span>Activar Earnings / Catalyst Guard</span>
-                  </label>
+            <!-- FLOATING CALIBRATION POPOVER (LEFT OF TICKET) -->
+            <div id="shieldPopoverPanel" class="shield-popover hidden" role="dialog" aria-label="ShieldOrder Calibration">
+              <div class="shield-pop-head">
+                <div>
+                  <h4>ShieldOrder Calibration</h4>
+                  <p>Toxic-flow routing strategy &amp; 5 probability-gradient guardrails</p>
                 </div>
-              </details>
+                <button type="button" id="btnCloseShieldPopover" class="close-x" aria-label="Close">&times;</button>
+              </div>
 
-              <details class="gemini-accordion pro-only">
-                <summary>Asistente de reglas en lenguaje natural (Gemini)</summary>
-                <div class="gemini-inner">
-                  <textarea id="txtCopilot" rows="2" class="ib-textarea" placeholder="Ej: Compra en 3 tramos si baja suave, o invalida si cae >5%"></textarea>
-                  <button type="button" id="btnRunCopilot" class="ib-btn-slate-sm">Traducir a parámetros</button>
-                  <div id="copilotMsg" class="copilot-msg hidden"></div>
+              <div id="shieldControlsBody" class="shield-controls">
+                <div id="shieldActionLabel" class="shield-sub-label">On anomalous sell-off touch:</div>
+                <div class="action-seg action-seg-2x2" id="modeSeg">
+                  <button type="button" class="seg-btn seg-full active" data-mode="ADAPTIVE_AUTO" title="Validated 3-Zone Engine: Zone 1 executes 100%, Zone 2 Trailing Floor Flex (+1.8%), Zone 3 Metric Tranches 30/35/35">Adaptive Auto (3-Zone · Recommended)</button>
+                  <button type="button" class="seg-btn" data-mode="SMART_TRANCHES" title="Splits entry into 30/35/35 tranches as microstructure cools; preserves broker volume">Tranches 30/35/35</button>
+                  <button type="button" class="seg-btn" data-mode="TRAILING_FLOOR" title="Tracks sell-off with causal trailing floor (+1.8% bounce, +3% flex cap)">Trailing Floor</button>
+                  <button type="button" class="seg-btn" data-mode="INVALIDATE" title="Automatically cancels order to preserve 100% liquidity">Invalidate Order</button>
+                  <button type="button" class="seg-btn" data-mode="REQUIRE_CONFIRMATION" title="Temporarily pauses and sends a mobile confirmation alert">Mobile Confirm</button>
                 </div>
-              </details>
+
+                <div class="shield-sub-label">Sensitivity Calibration:</div>
+                <div class="preset-seg preset-seg-5" id="presetSeg">
+                  <button type="button" class="pseg-btn active" data-preset="AUTO_SIGMA" title="Auto-calibrates thresholds to realized asset volatility (σ)">Auto (σ)</button>
+                  <button type="button" class="pseg-btn" data-preset="CONSERVATIVE">Conserv.</button>
+                  <button type="button" class="pseg-btn" data-preset="MODERATE">Moderate</button>
+                  <button type="button" class="pseg-btn" data-preset="AGGRESSIVE">Aggr.</button>
+                  <button type="button" class="pseg-btn" data-preset="CUSTOM">Manual</button>
+                </div>
+
+                <details id="ticketMetricsDetails" class="ticket-metrics-accordion" open>
+                  <summary>
+                    <span>Customize 5 Metrics (Probability Gradient)</span>
+                  </summary>
+                  <div id="customSliders" class="custom-sliders">
+                    <div class="prob-legend-mini">
+                      <span><i class="leg-dot leg-green"></i>Likely</span>
+                      <span class="prob-leg-grad"></span>
+                      <span><i class="leg-dot leg-amber"></i>Mod.</span>
+                      <span><i class="leg-dot leg-red"></i>Extreme</span>
+                    </div>
+                    <div class="sl-item" data-mkey="velocity">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="velocity" checked /><span>1. Drop Velocity (<em id="lblWin">60</em>m)</span></label>
+                        <div class="sl-right"><strong id="lblDrop">4.0%</strong><span id="probTickVelocity" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slDrop" class="prob-range" data-mkey="velocity" type="range" min="0.5" max="15.0" step="0.5" value="4.0" />
+                    </div>
+                    <div class="sl-item" data-mkey="rvol">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="rvol" checked /><span>2. Relative Volume (RVOL)</span></label>
+                        <div class="sl-right"><strong id="lblRvol">2.5x</strong><span id="probTickRvol" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slRvol" class="prob-range" data-mkey="rvol" type="range" min="0.5" max="6.0" step="0.1" value="2.5" />
+                    </div>
+                    <div class="sl-item" data-mkey="atr">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="atr" checked /><span>3. Volatility Spike (ATR)</span></label>
+                        <div class="sl-right"><strong id="lblAtr">2.5x</strong><span id="probTickAtr" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slAtr" class="prob-range" data-mkey="atr" type="range" min="0.4" max="6.0" step="0.1" value="2.5" />
+                    </div>
+                    <div class="sl-item" data-mkey="rsi">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="rsi" checked /><span>4. Momentum RSI (14)</span></label>
+                        <div class="sl-right"><strong id="lblRsi">28</strong><span id="probTickRsi" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slRsi" class="prob-range" data-mkey="rsi" type="range" min="10" max="75" step="1" value="28" />
+                    </div>
+                    <div class="sl-item" data-mkey="divergence">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="divergence" checked /><span>5. Index Divergence</span></label>
+                        <div class="sl-right"><strong id="lblDiv">3.5%</strong><span id="probTickDivergence" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slDiv" class="prob-range" data-mkey="divergence" type="range" min="0.2" max="12.0" step="0.2" value="3.5" />
+                    </div>
+                    <div class="sl-item pro-only" data-mkey="gap">
+                      <div class="sl-head">
+                        <label class="sl-chk-lbl"><input type="checkbox" class="t-m-toggle" data-key="gap" checked /><span>6. Max Opening Gap</span></label>
+                        <div class="sl-right"><strong id="lblGap">3.5%</strong><span id="probTickGap" class="sl-prob-tag zone-amber">--%</span></div>
+                      </div>
+                      <input id="slGap" class="prob-range" data-mkey="gap" type="range" min="0.5" max="10.0" step="0.5" value="3.5" />
+                    </div>
+                    <div class="sl-item pro-only">
+                      <div class="sl-head"><span>Lookback Window</span><strong id="lblWinVal">60 min</strong></div>
+                      <input id="slWin" type="range" min="15" max="180" step="15" value="60" class="atelier-range" />
+                    </div>
+                    <div class="sl-item pro-only">
+                      <div class="sl-head"><span>Toxicity Threshold (Tail-Precision)</span><strong id="lblTox">75/100</strong></div>
+                      <input id="slTox" type="range" min="25" max="90" step="5" value="75" class="atelier-range" />
+                    </div>
+                    <label class="guard-chk-row pro-only">
+                      <input type="checkbox" id="chkEarningsGuard" checked />
+                      <span>Enable Earnings / Catalyst Guard</span>
+                    </label>
+                  </div>
+                </details>
+
+                <details class="gemini-accordion pro-only">
+                  <summary>Natural-Language Rule Copilot (Gemini)</summary>
+                  <div class="gemini-inner">
+                    <textarea id="txtCopilot" rows="2" class="ib-textarea" placeholder="e.g. Buy in 3 tranches on a mild dip, or invalidate if drop >5%"></textarea>
+                    <button type="button" id="btnRunCopilot" class="ib-btn-slate-sm">Translate to Parameters</button>
+                    <div id="copilotMsg" class="copilot-msg hidden"></div>
+                  </div>
+                </details>
+
+                <div class="shield-pop-foot">
+                  <button type="button" id="btnDoneShieldPopover" class="ib-btn-blue" style="width:100%;">Apply Calibration</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1038,55 +1397,57 @@
             </div>
           </div>
 
-          <!-- PROBABILIDAD ESPERADA DE EJECUCIÓN (MONTE CARLO CONDICIONAL + FRONTERA ÓPTIMA) -->
+          <!-- FILL PROBABILITY COMPACT CARD -->
           <div class="fill-prob-box" id="ticketFillProbBox">
             <div class="fp-head">
-              <span>Probabilidad de Ejecución</span>
+              <span>Fill Probability</span>
               <span id="fpMainPct" class="pill pill-green">--%</span>
             </div>
             <div class="fp-bar-track">
               <div id="fpBarFill" class="fp-bar-fill"></div>
-            </div>
-            <div class="fp-breakdown">
-              <div><span>Tiempo estimado (mediana)</span><strong id="fpTtfVal">--</strong></div>
-              <div><span>Toque precio (<em id="fpGapVolLbl">--</em>)</span><strong id="fpTouchPct">--%</strong></div>
-              <div><span>Aprobar filtro en el toque</span><strong id="fpPassPct">--%</strong></div>
             </div>
             <div class="fp-horizons">
               <span>Day: <strong id="fpDayPct">--%</strong></span>
               <span>5D: <strong id="fpWeekPct">--%</strong></span>
               <span>GTC (30d): <strong id="fpMonthPct">--%</strong></span>
             </div>
-            <!-- SUGERENCIA DE PRECIO LÍMITE ÓPTIMO (1 CLIC) -->
             <div id="fpOptimalBox" class="fp-optimal-box hidden">
               <span id="fpOptimalMsg">--</span>
-              <button type="button" id="btnApplyOptimalPrice" class="fp-opt-btn">Aplicar</button>
+              <button type="button" id="btnApplyOptimalPrice" class="fp-opt-btn">Apply</button>
             </div>
-            <p id="fpBottleneck" class="fp-insight">--</p>
-            <div id="fpMcMeta" class="fp-mc-meta pro-only">--</div>
+            <details class="fp-more-details">
+              <summary>Monte Carlo Breakdown</summary>
+              <div class="fp-breakdown">
+                <div><span>Est. Time-to-Fill (median)</span><strong id="fpTtfVal">--</strong></div>
+                <div><span>Price Touch (<em id="fpGapVolLbl">--</em>)</span><strong id="fpTouchPct">--%</strong></div>
+                <div><span>Pass Filter at Touch</span><strong id="fpPassPct">--%</strong></div>
+              </div>
+              <p id="fpBottleneck" class="fp-insight">--</p>
+              <div id="fpMcMeta" class="fp-mc-meta pro-only">--</div>
+            </details>
           </div>
 
-          <!-- BOTÓN MINIMALISTA DE IMPACTO PRE-TRADE EN CARTERA (ABRE POP-UP INTERACTIVO) -->
-          <button type="button" id="btnOpenPreTradePopup" class="pt-trigger-btn" title="Abrir análisis interactivo de impacto en cartera y gráficos dinámicos">
+          <!-- PRE-TRADE PORTFOLIO IMPACT TRIGGER -->
+          <button type="button" id="btnOpenPreTradePopup" class="pt-trigger-btn" title="Open interactive Pre-Trade portfolio simulation & advanced charts">
             <span class="pt-trig-left">
               <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
               </svg>
-              <span>Impacto pre-trade en cartera</span>
+              <span>Pre-Trade Portfolio Impact</span>
             </span>
             <span class="pt-trig-right">
               <span id="ptTriggerFitPill" class="pill pill-green">Fit --/100</span>
-              <span class="pt-trig-arrow">&rsaquo;</span>
+              <span class="pt-trig-arrow">&rarr;</span>
             </span>
           </button>
 
           <div class="ticket-footnote">
-            <span>MARKET DATA POWERED BY YAHOO FINANCE</span>
+            <span>MARKET DATA · YAHOO FINANCE &amp; ALPACA SIP</span>
           </div>
 
           <div class="ticket-cta-row">
             <button type="button" id="btnPlaceLiveOrder" class="ib-btn-blue-lg">Buy Order</button>
-            <button type="button" id="btnPreviewBacktest" class="ib-btn-preview">Preview / Backtest</button>
+            <button type="button" id="btnPreviewBacktest" class="ib-btn-preview">Simulate / Backtest</button>
           </div>
           <div id="orderConfirmToast" class="order-toast hidden"></div>
         </div>
@@ -1094,6 +1455,6 @@
     </aside>
   </main>
 
-  <script src="/app.js?v=20261130-16"></script>
+  <script src="/app.js?v=20261201-en-v2"></script>
 </body>
 </html>

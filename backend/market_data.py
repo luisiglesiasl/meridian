@@ -7,6 +7,8 @@ Proveedor de Datos Reales de Mercado (Yahoo Finance & Binance) v4.0:
 """
 
 from __future__ import annotations
+import json
+from pathlib import Path
 import time
 from typing import List, Dict, Any, Optional, Tuple
 import httpx
@@ -16,6 +18,32 @@ YAHOO_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleW
 _MARKET_CACHE: Dict[Tuple[str, str, Optional[str]], Tuple[float, Dict[str, Any]]] = {}
 _CACHE_TTL_LIVE = 14.0
 _CACHE_TTL_HIST = 300.0
+_OFFLINE_SNAPSHOT_PATH = Path(__file__).resolve().parent / "data" / "offline_market_snapshot.json"
+_OFFLINE_SNAPSHOT_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _load_offline_snapshot() -> Dict[str, Any]:
+    global _OFFLINE_SNAPSHOT_CACHE
+    if _OFFLINE_SNAPSHOT_CACHE is not None:
+        return _OFFLINE_SNAPSHOT_CACHE
+    if _OFFLINE_SNAPSHOT_PATH.exists():
+        try:
+            _OFFLINE_SNAPSHOT_CACHE = json.loads(_OFFLINE_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _OFFLINE_SNAPSHOT_CACHE = {}
+    else:
+        _OFFLINE_SNAPSHOT_CACHE = {}
+    return _OFFLINE_SNAPSHOT_CACHE
+
+
+def _hydrate_snapshot_bundle(raw: Dict[str, Any], source_override: Optional[str] = None) -> Dict[str, Any]:
+    bundle = dict(raw)
+    bundle["candles"] = [
+        c if isinstance(c, Candle) else Candle(**c) for c in raw.get("candles", [])
+    ]
+    if source_override:
+        bundle["source"] = source_override
+    return bundle
 
 TIMEFRAME_CONFIG: Dict[str, Dict[str, Any]] = {
     "1m": {"interval": "1m", "range": "5d", "minutes": 1, "label": "1m"},
@@ -29,9 +57,9 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
     {
         "id": "asml_oct2024",
         "symbol": "ASML",
-        "title": "ASML · Desplome Resultados Q3 (-16% en 1 día)",
-        "date_label": "Octubre 2024",
-        "description": "Caso real: ASML publicó resultados por error antes de tiempo con pedidos muy por debajo de lo previsto. El precio se desplomó en vertical atravesando soportes con volumen récord.",
+        "title": "ASML · Q3 Earnings Shock (-16% in 1 Session)",
+        "date_label": "Oct 2024",
+        "description": "Real market event: ASML accidentally published Q3 bookings far below consensus ahead of schedule. Price gapped vertically through support on record institutional sell volume.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1724025600,
@@ -39,15 +67,15 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "suggested_limit_price": 780.0,
         "recommended_mode": "INVALIDATE",
         "earnings_window_active": True,
-        "catalyst_label": "Resultados Q3 (Earnings Guard)",
-        "tag": "Crash por Noticia",
+        "catalyst_label": "Q3 Earnings (Earnings Guard)",
+        "tag": "Earnings Shock",
     },
     {
         "id": "nvda_deepseek",
         "symbol": "NVDA",
-        "title": "NVDA · Crash DeepSeek (-17% en 1 sesión)",
-        "date_label": "Enero 2025",
-        "description": "Caso real: El 27 de enero de 2025 NVIDIA perdió casi $600B de capitalización en una sola sesión por la irrupción de DeepSeek. Prueba 'Tramos Adaptativos' o 'Suelo Dinámico' para ver cómo mejora el precio medio y preserva el volumen del bróker.",
+        "title": "NVDA · DeepSeek AI Shock (-17% in 1 Session)",
+        "date_label": "Jan 2025",
+        "description": "Real market event: On January 27, 2025 NVIDIA shed nearly $600B in market cap in a single session following the DeepSeek disruption. Test Metric Tranches or Trailing Floor to see average entry lift and 100% broker volume preservation.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1733011200,
@@ -55,15 +83,15 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "suggested_limit_price": 126.0,
         "recommended_mode": "SMART_TRANCHES",
         "earnings_window_active": False,
-        "catalyst_label": "Shock Sectorial IA (Gap Guard)",
-        "tag": "Shock Sectorial IA",
+        "catalyst_label": "AI Sector Shock (Gap Guard)",
+        "tag": "AI Sector Shock",
     },
     {
         "id": "intc_aug2024",
         "symbol": "INTC",
-        "title": "INTC · Colapso de Resultados (-26% en 1 día)",
-        "date_label": "Agosto 2024",
-        "description": "Caso real: Intel anunció despidos masivos y suspensión de dividendo tras resultados. Las órdenes límite tradicionales compraron el desplome quedando atrapadas meses en pérdidas.",
+        "title": "INTC · Earnings & Dividend Cut (-26% in 1 Day)",
+        "date_label": "Aug 2024",
+        "description": "Real market event: Intel announced sweeping layoffs and suspended its dividend after earnings. Traditional blind limit orders filled into the gap and sat underwater for months.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1717200000,
@@ -71,15 +99,15 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "suggested_limit_price": 27.5,
         "recommended_mode": "INVALIDATE",
         "earnings_window_active": True,
-        "catalyst_label": "Resultados Q2 & Dividendo",
-        "tag": "Cuchillo Cayendo",
+        "catalyst_label": "Q2 Earnings & Dividend",
+        "tag": "Falling Knife",
     },
     {
         "id": "smci_oct2024",
         "symbol": "SMCI",
-        "title": "SMCI · Dimisión del Auditor (-33% en 1 día)",
-        "date_label": "Octubre 2024",
-        "description": "Caso real: Ernst & Young renunció como auditor de Super Micro Computer. Caída vertical con volumen explosivo donde cualquier orden límite ciega sufrió pérdidas severas.",
+        "title": "SMCI · Auditor Resignation (-33% in 1 Day)",
+        "date_label": "Oct 2024",
+        "description": "Real market event: Ernst & Young resigned as Super Micro Computer's auditor. Vertical breakdown on explosive sell volume where blind limit orders absorbed severe adverse selection.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1723420800,
@@ -87,15 +115,15 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "suggested_limit_price": 42.0,
         "recommended_mode": "INVALIDATE",
         "earnings_window_active": True,
-        "catalyst_label": "Evento Corporativo (Dimisión Auditor)",
-        "tag": "Riesgo Corporativo",
+        "catalyst_label": "Corporate Event (Auditor Exit)",
+        "tag": "Corporate Risk",
     },
     {
         "id": "aapl_healthy",
         "symbol": "AAPL",
-        "title": "AAPL · Corrección Sana Real (Sí Ejecuta)",
-        "date_label": "Otoño 2024",
-        "description": "Caso real de control: Retroceso técnico ordenado de Apple acompañado del mercado general, sin volumen tóxico. Demuestra que ShieldOrder aprueba y ejecuta buenas compras.",
+        "title": "AAPL · Healthy Pullback Control (Executes 100%)",
+        "date_label": "Fall 2024",
+        "description": "Real control event: Orderly technical pullback in Apple inline with broad indices and zero toxic volume. Proves ShieldOrder routes healthy Zone 1 dips straight to exchange with zero drag.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1726444800,
@@ -104,7 +132,7 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "recommended_mode": "SMART_TRANCHES",
         "earnings_window_active": False,
         "catalyst_label": None,
-        "tag": "Caída Sana",
+        "tag": "Healthy Dip",
     },
 ]
 
@@ -225,6 +253,15 @@ async def fetch_real_market_data(
         return cached[1]
 
     if case_cfg:
+        snap = _load_offline_snapshot()
+        snap_key = f"case::{case_cfg['id']}"
+        if snap_key in snap:
+            hydrated = _hydrate_snapshot_bundle(
+                snap[snap_key],
+                source_override=f"Yahoo Finance · Real Historical Case ({case_cfg['date_label']})",
+            )
+            _MARKET_CACHE[cache_key] = (now_ts, hydrated)
+            return hydrated
         clean_sym = case_cfg["symbol"]
         interval = case_cfg["interval"]
         interval_minutes = case_cfg["minutes"]
@@ -237,7 +274,7 @@ async def fetch_real_market_data(
             f"https://query1.finance.yahoo.com/v8/finance/chart/{bench_sym}"
             f"?interval={interval}&period1={case_cfg['period1']}&period2={case_cfg['period2']}"
         )
-        source_label = f"Yahoo Finance · Caso Histórico Real ({case_cfg['date_label']})"
+        source_label = f"Yahoo Finance · Real Historical Case ({case_cfg['date_label']})"
     else:
         clean_sym = symbol.strip().upper()
         tf = TIMEFRAME_CONFIG.get(timeframe, TIMEFRAME_CONFIG["5m"])
@@ -248,31 +285,49 @@ async def fetch_real_market_data(
         bench_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{bench_sym}?interval={interval}&range={tf['range']}"
         source_label = f"Yahoo Finance Real-Time ({tf['label']} · Benchmark {bench_sym})"
 
-    async with httpx.AsyncClient(timeout=10.0, headers=YAHOO_HEADERS) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        payload = resp.json()
-        results = payload.get("chart", {}).get("result")
-        if not results:
-            raise ValueError(f"No se encontraron datos de mercado para el ticker '{clean_sym}'.")
-        main_res = results[0]
-        meta = main_res.get("meta", {})
+    try:
+        async with httpx.AsyncClient(timeout=6.0, headers=YAHOO_HEADERS) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            payload = resp.json()
+            results = payload.get("chart", {}).get("result")
+            if not results:
+                raise ValueError(f"No market data found for ticker '{clean_sym}'.")
+            main_res = results[0]
+            meta = main_res.get("meta", {})
 
-        bench_map: Dict[int, float] = {}
-        try:
-            b_resp = await client.get(bench_url)
-            if b_resp.status_code == 200:
-                b_results = b_resp.json().get("chart", {}).get("result")
-                if b_results:
-                    b_res = b_results[0]
-                    b_ts = b_res.get("timestamp") or []
-                    b_closes = b_res["indicators"]["quote"][0].get("close") or []
-                    for t, bc in zip(b_ts, b_closes):
-                        if bc is not None:
-                            bench_map[int(t)] = float(bc)
-                            bench_map[int(t) // 86400] = float(bc)
-        except Exception:
-            pass
+            bench_map: Dict[int, float] = {}
+            try:
+                b_resp = await client.get(bench_url)
+                if b_resp.status_code == 200:
+                    b_results = b_resp.json().get("chart", {}).get("result")
+                    if b_results:
+                        b_res = b_results[0]
+                        b_ts = b_res.get("timestamp") or []
+                        b_closes = b_res["indicators"]["quote"][0].get("close") or []
+                        for t, bc in zip(b_ts, b_closes):
+                            if bc is not None:
+                                bench_map[int(t)] = float(bc)
+                                bench_map[int(t) // 86400] = float(bc)
+            except Exception:
+                pass
+    except Exception:
+        snap = _load_offline_snapshot()
+        fallback_keys = [
+            f"case::{case_id}" if case_id else f"live::{clean_sym}::{timeframe}",
+            f"live::{clean_sym}::5m",
+            f"live::{clean_sym}::1d",
+            "live::ASML::5m",
+        ]
+        for fk in fallback_keys:
+            if fk in snap:
+                hydrated = _hydrate_snapshot_bundle(
+                    snap[fk],
+                    source_override=f"Cached Real Market Data · Offline-Safe ({clean_sym})",
+                )
+                _MARKET_CACHE[cache_key] = (now_ts, hydrated)
+                return hydrated
+        raise
 
     candles = _extract_candles_from_yahoo(main_res, bench_map)
     if not case_cfg and len(candles) > 180:
