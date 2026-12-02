@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: shieldorder-b2b-portal
+    name: meridian-portal
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt

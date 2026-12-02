@@ -1,6 +1,6 @@
 # Step-by-Step Visual Walkthrough: From Order Ticket to Audited Fill
 
-This walkthrough illustrates how **ShieldOrder v5.1** handles real market scenarios across all three adaptive zones—without human intervention and without look-ahead bias.
+This walkthrough illustrates how **Meridian v5.1** handles real market scenarios across all three adaptive zones—without human intervention and without look-ahead bias.
 
 ---
 
@@ -12,7 +12,7 @@ Instead of resting a blind limit order directly on an exchange book (where HFT a
 ---
 
 ## Step 2 · Price Touches Limit → `<1 ms` 7-Signal Scoring
-The exact millisecond the asset reaches the client's limit price, ShieldOrder evaluates 7 deterministic microstructure signals:
+The exact millisecond the asset reaches the client's limit price, Meridian evaluates 7 deterministic microstructure signals:
 1. **Velocity & Acceleration (`ΔP/Δt`)** over the lookback window
 2. **Institutional Relative Volume (`RVOL`)** vs. trailing 20-bar baseline
 3. **Volatility Expansion (`ATR Multiple`)**

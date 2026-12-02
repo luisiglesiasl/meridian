@@ -1312,7 +1312,7 @@ function renderOrdersTable(orders) {
     <table class="orders-table">
       <thead>
         <tr>
-          <th>ID</th><th>Asset</th><th>Type</th><th>Qty</th><th>Limit Price</th><th>ShieldOrder Mode</th><th>Live Status</th><th></th>
+          <th>ID</th><th>Asset</th><th>Type</th><th>Qty</th><th>Limit Price</th><th>Smart Limit Mode</th><th>Live Status</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -2313,7 +2313,7 @@ function bindExecutiveEvents() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `shieldorder-mifid2-audit-${Date.now()}.json`;
+    a.download = `meridian-mifid2-audit-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   });
@@ -2673,7 +2673,7 @@ function renderAlpacaStatus(data) {
     document.getElementById("alpAccountNum").textContent = `Account ${a.account_number || ""} · ${a.status || "ACTIVE"}`;
     document.getElementById("alpCash").textContent = `$${Number(a.buying_power).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
     document.getElementById("alpClockLbl").textContent = c.is_open ? "NYSE/NASDAQ: OPEN" : "NYSE/NASDAQ: CLOSED (after-hours)";
-    msgEl.textContent = "Live connection verified against paper-api.alpaca.markets. ShieldOrder-approved orders route directly to your Paper Trading account.";
+    msgEl.textContent = "Live connection verified against paper-api.alpaca.markets. Meridian-approved Smart Limits route directly to your Paper Trading account.";
   } else {
     pill.textContent = data.mode === "AUTH_ERROR" ? "INVALID KEYS" : "DISCONNECTED";
     pill.className = data.mode === "AUTH_ERROR" ? "pill pill-red" : "pill pill-amber";
@@ -2919,9 +2919,9 @@ function renderBenchmarkSummary(s) {
   const buildCompTable = (comp) => {
     const rows = [
       ["Standard Limit (Blind)", comp.standard],
-      ["ShieldOrder · Metric Tranches", comp.smart_tranches],
-      ["ShieldOrder · Trailing Floor", comp.trailing_floor],
-      ["ShieldOrder · Invalidate Order", comp.invalidate],
+      ["Meridian · Metric Tranches", comp.smart_tranches],
+      ["Meridian · Trailing Floor", comp.trailing_floor],
+      ["Meridian · Invalidate Order", comp.invalidate],
     ];
     return `
       <table class="orders-table">

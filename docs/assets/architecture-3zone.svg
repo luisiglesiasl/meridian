@@ -101,5 +101,5 @@
   <!-- Bottom summary bar -->
   <rect x="28" y="336" width="1124" height="62" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
   <text x="48" y="362" font-family="Segoe UI, Roboto, sans-serif" font-size="12" font-weight="800" fill="#0f172a">Why this architecture wins for both Clients &amp; Brokers:</text>
-  <text x="48" y="382" font-family="Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#334155">Unlike binary cancel-only shields that miss healthy rebounds (-2.31% drag at Tox ≥ 60) and kill commissions, ShieldOrder isolates the extreme ~8% crash tail and re-enters adaptively.</text>
+  <text x="48" y="382" font-family="Segoe UI, Roboto, sans-serif" font-size="11.5" fill="#334155">Unlike binary cancel-only shields that miss healthy rebounds (-2.31% drag at Tox ≥ 60) and kill commissions, Meridian isolates the extreme ~8% crash tail and re-enters adaptively.</text>
 </svg>

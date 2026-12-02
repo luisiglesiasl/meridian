@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meridian · ShieldOrder Execution Suite v5.1</title>
+  <title>Meridian · Context-Aware Smart Limit Suite</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@
       </div>
       <div class="ib-brand-text">
         <span class="ib-name">Meridian<span class="ib-name-sub">Brokerage</span></span>
-        <span class="ib-plugin-tag">ShieldOrder Suite v5.1</span>
+        <span class="ib-plugin-tag">Smart Limit Suite · v5.1</span>
       </div>
     </div>
 
@@ -74,7 +74,7 @@
         <button id="btnCloseGemini" class="close-x" aria-label="Close">&times;</button>
       </div>
       <p class="modal-copy">
-        The deterministic <strong>ShieldOrder</strong> engine evaluates every order in under <code>1 ms</code> with zero LLMs in the critical path.
+        The deterministic <strong>Meridian</strong> Smart Limit engine evaluates every order in under <code>1 ms</code> with zero LLMs in the critical path.
         Adding a Google AI Studio key enables natural-language rule translation and generative audit notes.
       </p>
       <label class="ib-label">GEMINI_API_KEY</label>
@@ -151,7 +151,7 @@
           <div class="pt-inst-head">
             <div>
               <strong>Tail-Risk Distribution (CVaR 5%)</strong>
-              <span>Blind Limit vs. ShieldOrder during toxic sell-offs</span>
+              <span>Blind Limit vs. Meridian Smart Limit during toxic sell-offs</span>
             </div>
             <span id="ptCvarPill" class="pf-band-range-pill zone-green">+7.1 pp tail</span>
           </div>
@@ -285,7 +285,7 @@
             <div>
               <span class="exec-eyebrow" style="margin-bottom:4px;">PORTFOLIO-DRIVEN ORDER ADVISOR</span>
               <h3 style="font-size:19px;">Prescriptive Order Blueprint</h3>
-              <p class="muted-sm">Tailored order type, limit price, sizing, and ShieldOrder rules derived from your mandate.</p>
+              <p class="muted-sm">Tailored order type, limit price, sizing, and Smart Limit rules derived from your mandate.</p>
             </div>
           </div>
 
@@ -324,7 +324,7 @@
             </div>
 
             <div class="adv-rules-summary">
-              <span class="adv-rules-lbl">Recommended ShieldOrder parameters:</span>
+              <span class="adv-rules-lbl">Recommended Smart Limit parameters:</span>
               <div id="advRulesChips" class="adv-rules-chips"></div>
             </div>
 
@@ -659,7 +659,7 @@
                   </svg>
                 </span>
                 <div>
-                  <h4>ShieldOrder Advisor</h4>
+                  <h4>Meridian Advisor</h4>
                   <p>Mandate-driven auto calibration</p>
                 </div>
               </div>
@@ -673,7 +673,7 @@
               </div>
               <div class="pf-dark-tile">
                 <strong id="pfDarkMode">--</strong>
-                <span>ShieldOrder mode</span>
+                <span>Smart Limit mode</span>
               </div>
             </div>
 
@@ -1029,7 +1029,7 @@
               <input id="labLimitPx" type="number" step="0.5" value="130" class="ib-input" />
             </div>
             <div class="lab-ob-field">
-              <label class="ib-label">SHIELDORDER MODE</label>
+              <label class="ib-label">SMART LIMIT MODE</label>
               <select id="labMode" class="ib-select">
                 <option value="ADAPTIVE_AUTO" selected>Adaptive Auto (3-Zone)</option>
                 <option value="SMART_TRANCHES">Metric Tranches (30/35/35)</option>
@@ -1128,7 +1128,7 @@
           <div class="orders-head">
             <div>
               <h3>Real Historical Quantitative Study (20 US Equities · 2 Years · Zero Look-Ahead Bias)</h3>
-              <p class="muted-sm">Systematic simulation across NYSE/NASDAQ bars ($10,000/order, -2.5%, -4.5%, -7.0% discounts) benchmarking Blind Limit vs. ShieldOrder modes.</p>
+              <p class="muted-sm">Systematic simulation across NYSE/NASDAQ bars ($10,000/order, -2.5%, -4.5%, -7.0% discounts) benchmarking Blind Limit vs. Meridian Smart Limit modes.</p>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
               <button type="button" id="btnRunBenchmark" class="ib-btn-blue">Run Historical Benchmark</button>
@@ -1164,7 +1164,7 @@
 
             <div class="lab-tables-grid">
               <div>
-                <h4 class="lab-subhead">Detected Toxic Events Comparison (Active ShieldOrder)</h4>
+                <h4 class="lab-subhead">Detected Toxic Events Comparison (Active Meridian Smart Limit)</h4>
                 <div id="bmkToxicCompWrap" class="orders-table-wrap"></div>
               </div>
               <div>
@@ -1231,7 +1231,7 @@
             <div>
               <label class="ib-label">ORDER TYPE</label>
               <select id="selectOrderType" class="ib-select">
-                <option value="SMART_LIMIT" selected>Smart Limit (ShieldOrder)</option>
+                <option value="SMART_LIMIT" selected>Smart Limit (Meridian)</option>
                 <option value="LIMIT">Limit (Standard)</option>
               </select>
             </div>
@@ -1250,7 +1250,7 @@
             <div class="shield-compact-top">
               <label class="shield-checkbox-row">
                 <input type="checkbox" id="chkShieldEnabled" checked />
-                <span class="shield-chk-title">ShieldOrder Protection</span>
+                <span class="shield-chk-title">Smart Limit Protection</span>
                 <span class="shield-b2b-pill">ALGO</span>
               </label>
               <button type="button" id="btnToggleShieldPopover" class="shield-pop-trigger" title="Open 3-Zone strategy & 5-metric calibration">
@@ -1268,10 +1268,10 @@
             </div>
 
             <!-- FLOATING CALIBRATION POPOVER (LEFT OF TICKET) -->
-            <div id="shieldPopoverPanel" class="shield-popover hidden" role="dialog" aria-label="ShieldOrder Calibration">
+            <div id="shieldPopoverPanel" class="shield-popover hidden" role="dialog" aria-label="Smart Limit Calibration">
               <div class="shield-pop-head">
                 <div>
-                  <h4>ShieldOrder Calibration</h4>
+                  <h4>Smart Limit Calibration</h4>
                   <p>Toxic-flow routing strategy &amp; 5 probability-gradient guardrails</p>
                 </div>
                 <button type="button" id="btnCloseShieldPopover" class="close-x" aria-label="Close">&times;</button>

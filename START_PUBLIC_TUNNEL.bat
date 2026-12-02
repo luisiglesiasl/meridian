@@ -1,7 +1,7 @@
 @echo off
-title ShieldOrder - Instant Public HTTPS Demo Tunnel (No Cold Start)
+title Meridian - Instant Public HTTPS Demo Tunnel (No Cold Start)
 echo ============================================================================
-echo   ShieldOrder · Instant Public HTTPS Tunnel (for SF Networking & Mobile)
+echo   Meridian · Instant Public HTTPS Tunnel (for Live Networking & Mobile)
 echo ============================================================================
 echo.
 echo Make sure LAUNCH_SF_DEMO.bat is already running on http://127.0.0.1:8000!

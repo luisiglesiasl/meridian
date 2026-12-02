@@ -73,7 +73,7 @@ async def app_lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="ShieldOrder B2B v5.1 · Context-Aware Smart Limit & Pre-Trade OMS API",
+    title="Meridian · Context-Aware Smart Limit & Pre-Trade OMS API",
     version="5.1.0",
     lifespan=app_lifespan,
     description=(
@@ -88,7 +88,7 @@ async def api_health():
     snap_ok = (Path(__file__).resolve().parent / "data" / "offline_market_snapshot.json").exists()
     return {
         "status": "ok",
-        "service": "ShieldOrder B2B v5.1",
+        "service": "Meridian v5.1",
         "offline_resilience_ready": snap_ok,
     }
 
@@ -659,7 +659,7 @@ async def api_export_benchmark_csv():
     return PlainTextResponse(
         content=csv_text,
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=shieldorder-real-benchmark.csv"},
+        headers={"Content-Disposition": "attachment; filename=meridian-real-benchmark.csv"},
     )
 
 
@@ -719,7 +719,7 @@ async def api_forward_test_export_csv():
     return PlainTextResponse(
         content=csv_text,
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=shieldorder-live-forward-test.csv"},
+        headers={"Content-Disposition": "attachment; filename=meridian-live-forward-test.csv"},
     )
 
 

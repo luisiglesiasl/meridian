@@ -1,13 +1,13 @@
 # B2B OMS Integration & VPC Sidecar Guide
 
-ShieldOrder is engineered as a **stateless, deterministic (`<1 ms`) pre-trade execution sidecar** that runs directly inside a brokerage's private VPC or on-premise Kubernetes cluster. Client order data never leaves the broker's perimeter.
+Meridian is engineered as a **stateless, deterministic (`<1 ms`) pre-trade execution sidecar** that runs directly inside a brokerage's private VPC or on-premise Kubernetes cluster. Client order data never leaves the broker's perimeter.
 
 ---
 
 ## 1. One-Command VPC Deployment (Docker)
 
 ```bash
-# Build and launch the isolated ShieldOrder sidecar on port 8000
+# Build and launch the isolated Meridian sidecar on port 8000
 docker compose up --build -d
 
 # Verify health & interactive Swagger OpenAPI spec

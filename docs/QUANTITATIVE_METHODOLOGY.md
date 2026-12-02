@@ -1,6 +1,6 @@
 # Quantitative Validation Methodology (Alpaca SIP · 2021–2026)
 
-This document details the exact empirical protocol, causality guarantees, and statistical methodology behind **ShieldOrder v5.1 (Tail-Precision 3-Zone Adaptive Engine)**.
+This document details the exact empirical protocol, causality guarantees, and statistical methodology behind **Meridian v5.1 (Tail-Precision 3-Zone Adaptive Engine)**.
 
 All scripts used to generate these metrics are open and reproducible inside `backend/quant_study.py` and `backend/quant_study_causal.py`.
 

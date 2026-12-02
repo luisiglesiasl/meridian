@@ -123,7 +123,7 @@ REAL_CRASH_CASES: List[Dict[str, Any]] = [
         "symbol": "AAPL",
         "title": "AAPL · Healthy Pullback Control (Executes 100%)",
         "date_label": "Fall 2024",
-        "description": "Real control event: Orderly technical pullback in Apple inline with broad indices and zero toxic volume. Proves ShieldOrder routes healthy Zone 1 dips straight to exchange with zero drag.",
+        "description": "Real control event: Orderly technical pullback in Apple inline with broad indices and zero toxic volume. Proves Meridian routes healthy Zone 1 dips straight to exchange with zero drag.",
         "interval": "1d",
         "minutes": 390,
         "period1": 1726444800,

@@ -1,18 +1,18 @@
 <p align="center">
-  <img src="docs/assets/hero-banner.svg" alt="ShieldOrder v5.1 — Tail-Precision Smart Limit Engine" width="100%" />
+  <img src="docs/assets/hero-banner.svg" alt="Meridian v5.1 — Tail-Precision Smart Limit Engine" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/luisiglesiasl/smartlimitsorders/actions/workflows/ci.yml">
-    <img src="https://github.com/luisiglesiasl/smartlimitsorders/actions/workflows/ci.yml/badge.svg" alt="ShieldOrder CI" />
+  <a href="https://github.com/luisiglesiasl/meridian/actions/workflows/ci.yml">
+    <img src="https://github.com/luisiglesiasl/meridian/actions/workflows/ci.yml/badge.svg" alt="Meridian CI" />
   </a>
-  <a href="https://shieldorder-b2b-portal.onrender.com">
+  <a href="https://meridian-portal-8x1n.onrender.com">
     <img src="https://img.shields.io/badge/Live%20Portal-Render%20Cloud-059669?style=flat&logo=render&logoColor=white" alt="Live Portal" />
   </a>
-  <a href="https://luisiglesiasl.github.io/smartlimitsorders/">
+  <a href="https://luisiglesiasl.github.io/meridian/">
     <img src="https://img.shields.io/badge/Interactive%20Showcase-GitHub%20Pages-1d4ed8?style=flat&logo=github&logoColor=white" alt="Interactive Showcase" />
   </a>
-  <a href="https://shieldorder-b2b-portal.onrender.com/docs">
+  <a href="https://meridian-portal-8x1n.onrender.com/docs">
     <img src="https://img.shields.io/badge/OMS%20API-OpenAPI%20Swagger-0f172a?style=flat&logo=fastapi&logoColor=white" alt="Swagger Docs" />
   </a>
   <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.12" />
@@ -23,9 +23,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://shieldorder-b2b-portal.onrender.com">Launch Live Trading Portal</a></strong> &nbsp;&middot;&nbsp;
-  <strong><a href="https://luisiglesiasl.github.io/smartlimitsorders/">Interactive 3-Zone Simulator (Instant Load)</a></strong> &nbsp;&middot;&nbsp;
-  <strong><a href="https://shieldorder-b2b-portal.onrender.com/docs">B2B OMS Swagger API</a></strong> &nbsp;&middot;&nbsp;
+  <strong><a href="https://meridian-portal-8x1n.onrender.com">Launch Live Trading Portal</a></strong> &nbsp;&middot;&nbsp;
+  <strong><a href="https://luisiglesiasl.github.io/meridian/">Interactive 3-Zone Simulator (Instant Load)</a></strong> &nbsp;&middot;&nbsp;
+  <strong><a href="https://meridian-portal-8x1n.onrender.com/docs">B2B OMS Swagger API</a></strong> &nbsp;&middot;&nbsp;
   <strong><a href="docs/QUANTITATIVE_METHODOLOGY.md">Quantitative Methodology</a></strong>
 </p>
 
@@ -33,11 +33,11 @@
 
 ## Executive Summary
 
-**ShieldOrder** is a deterministic (**`0.10 ms` mean · `0.17 ms` p99**) B2B pre-trade adverse-selection engine built to embed inside retail brokerage Order Management Systems (OMS).
+**Meridian** is a deterministic (**`0.10 ms` mean · `0.17 ms` p99**) B2B pre-trade adverse-selection engine built to embed inside retail brokerage Order Management Systems (OMS).
 
 Traditional resting limit orders are **price-aware but context-blind**: when institutional selling, leaked earnings, or macro shocks gap through a stock (`ASML -16%`, `NVDA DeepSeek -17%`, `INTC -26%`), retail limit orders fill blindly into toxic flow—triggering double-digit losses, margin liquidations, and account churn. Conversely, naive cancel-only shields miss healthy mean-reversion dips and cannibalize brokerage commissions.
 
-Validated **100% causally (zero look-ahead bias)** across **45,376 real US equity limit orders (Alpaca Consolidated SIP, 2021–2026)**, ShieldOrder v5.1 resolves both sides of the equation:
+Validated **100% causally (zero look-ahead bias)** across **45,376 real US equity limit orders (Alpaca Consolidated SIP, 2021–2026)**, Meridian v5.1 resolves both sides of the equation:
 
 | Dimension | Verified Outcome | Business & Engineering Proof |
 | :--- | :--- | :--- |
@@ -53,7 +53,7 @@ Validated **100% causally (zero look-ahead bias)** across **45,376 real US equit
 ## Step-by-Step Execution Architecture
 
 <p align="center">
-  <img src="docs/assets/architecture-3zone.svg" alt="ShieldOrder Tail-Precision 3-Zone Architecture" width="100%" />
+  <img src="docs/assets/architecture-3zone.svg" alt="Meridian Tail-Precision 3-Zone Architecture" width="100%" />
 </p>
 
 ```mermaid
@@ -73,18 +73,18 @@ flowchart LR
 
 ## Live Product Showcase
 
-*(Note: The live Render instance uses the free tier and may take ~30s to cold-start on first visit. For an instant interactive preview, use the **[GitHub Pages 3-Zone Showcase](https://luisiglesiasl.github.io/smartlimitsorders/)**.)*
+*(Note: The live Render instance uses the free tier and may take ~30s to cold-start on first visit. For an instant interactive preview, use the **[GitHub Pages 3-Zone Showcase](https://luisiglesiasl.github.io/meridian/)**.)*
 
 <table>
   <tr>
     <td width="50%">
-      <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek">
+      <a href="https://meridian-portal-8x1n.onrender.com/?case=nvda_deepseek">
         <img src="docs/assets/screen-trade-nvda-crash.png" alt="NVDA DeepSeek Crash Replay" />
       </a>
       <p align="center"><strong>1. Trade Portal &amp; NVDA DeepSeek (-17%) Replay</strong><br/><sub>Zone 3 Metric Tranches (30/35/35) vs. Blind Limit (+3.23% lift · 100% volume)</sub></p>
     </td>
     <td width="50%">
-      <a href="https://shieldorder-b2b-portal.onrender.com/?case=nvda_deepseek&view=pretrade">
+      <a href="https://meridian-portal-8x1n.onrender.com/?case=nvda_deepseek&view=pretrade">
         <img src="docs/assets/screen-pretrade-portfolio.png" alt="Pre-Trade Portfolio Impact Modal" />
       </a>
       <p align="center"><strong>2. Pre-Trade Portfolio Impact Overlay</strong><br/><sub>12M dynamic threshold bands for Weight, Expected Return, Beta &amp; Volatility</sub></p>
@@ -92,13 +92,13 @@ flowchart LR
   </tr>
   <tr>
     <td width="50%">
-      <a href="https://shieldorder-b2b-portal.onrender.com/?view=executive">
+      <a href="https://meridian-portal-8x1n.onrender.com/?view=executive">
         <img src="docs/assets/screen-b2b-executive.png" alt="B2B Executive ROI Console" />
       </a>
       <p align="center"><strong>3. B2B Executive ROI Console &amp; MiFID II Ledger</strong><br/><sub>Interactive CFO/CPO P&amp;L model + immutable SHA-256 audit receipts</sub></p>
     </td>
     <td width="50%">
-      <a href="https://shieldorder-b2b-portal.onrender.com/?view=livelab">
+      <a href="https://meridian-portal-8x1n.onrender.com/?view=livelab">
         <img src="docs/assets/screen-live-lab-alpaca.png" alt="Live Lab Alpaca Paper Forward Test" />
       </a>
       <p align="center"><strong>4. Live Lab · Automated Alpaca Paper Forward Test</strong><br/><sub>Daily out-of-sample A/B baskets, live Bid/Ask spreads, real 30/35/35 child orders</sub></p>
@@ -121,7 +121,7 @@ Sweeping the intervention threshold across **39,256 daily orders** (36 US equiti
 
 ### Real Historical Crash Replays (`ADAPTIVE_AUTO` · Zero Look-Ahead)
 
-| Real Market Event | Triggered Zone | Blind Limit PnL | ShieldOrder v5.1 PnL | Client Lift | Broker Volume |
+| Real Market Event | Triggered Zone | Blind Limit PnL | Meridian v5.1 PnL | Client Lift | Broker Volume |
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | **AAPL** (Healthy Dip Control) | `ZONE_1_SAFE` | `+11.76%` | `+11.76%` | `0.00%` (zero drag) | `100.0%` |
 | **ASML** (Oct 2024 · Leaked Bookings) | `ZONE_2_TRAILING_FLOOR` | `-11.97%` | **`-8.63%`** | **`+3.34%`** | `100.0%` |
@@ -148,7 +148,7 @@ Because **92%** of limit touches execute untouched in Zone 1 and **95.5%** of th
 Measured locally via `python backend/benchmark_latency.py` across **5,000 consecutive full pre-trade evaluations** (7 microstructure signals + 3-Zone router + SHA-256 MiFID II receipt, single-thread Python 3.12):
 
 ```text
-=== ShieldOrder v5.1 Pre-Trade Sidecar Latency Benchmark (Single Core Python) ===
+=== Meridian v5.1 Pre-Trade Sidecar Latency Benchmark (Single Core Python) ===
 Iterations : 5,000
 Mean       : 0.1031 ms
 p50        : 0.0992 ms
@@ -165,8 +165,8 @@ Throughput : 9,627 evaluations/sec (single thread)
 
 ### 1. Run Locally (Python 3.12+)
 ```bash
-git clone https://github.com/luisiglesiasl/smartlimitsorders.git
-cd smartlimitsorders
+git clone https://github.com/luisiglesiasl/meridian.git
+cd meridian
 pip install -r requirements.txt
 cd backend && uvicorn main:app --host 127.0.0.1 --port 8000
 # Open http://127.0.0.1:8000 (Portal) or http://127.0.0.1:8000/docs (OMS Swagger)
@@ -197,7 +197,7 @@ python forward_tester.py --seed --poll --export-csv live_track_record.csv
 ## Repository Structure
 
 ```text
-smartlimitsorders/
+meridian/
 ├── backend/
 │   ├── engine.py                # Core v5.1 Tail-Precision 3-Zone Engine, Monte Carlo & SHA-256 receipts
 │   ├── main.py                  # FastAPI B2B OMS API, ROI Simulator, Live Lab & Forward-Test endpoints
@@ -235,5 +235,5 @@ smartlimitsorders/
 Business Consultant in Data Analytics, Lineage & AI for Financial Services (**Management Solutions**) · Ex-**Accenture** Strategy · M.Eng. **IIT** · M.S. Industrial Engineering **UPM** · FE Passed · CFA Level I Candidate.
 
 - **LinkedIn:** [linkedin.com/in/luisiglesias2026](https://www.linkedin.com/in/luisiglesias2026/)
-- **Live Portal:** [shieldorder-b2b-portal.onrender.com](https://shieldorder-b2b-portal.onrender.com)
+- **Live Portal:** [meridian-b2b-portal.onrender.com](https://meridian-portal-8x1n.onrender.com)
 - **Email:** [luisiglesiaslinzoainusa@gmail.com](mailto:luisiglesiaslinzoainusa@gmail.com)
