@@ -40,9 +40,12 @@ from smart_orders_engine import (
     simulate_smart_stop_limit,
     simulate_smart_take_profit,
     simulate_smart_trailing_stop,
+    simulate_smart_bracket,
     evaluate_stop_hunt_whipsaw_score,
     evaluate_breakout_momentum_score,
+    build_limit_metrics_profile,
 )
+from catalyst_calendar import detect_macro_catalyst, evaluate_session_liquidity_regime
 
 
 class Candle(BaseModel):
@@ -71,6 +74,23 @@ class RiskRules(BaseModel):
     enable_divergence: bool = True
     enable_gap_guard: bool = True
     enable_earnings_guard: bool = True
+    # Order-type-specific calibrated microstructure thresholds (v7.0)
+    # 1. Smart Stop-Loss (Anti-Stop-Hunt)
+    sl_min_wick_absorption: float = Field(default=0.40, ge=0.15, le=0.80)
+    sl_max_sweep_rvol: float = Field(default=1.25, ge=0.5, le=2.5)
+    sl_min_breakdown_rvol: float = Field(default=2.2, ge=1.2, le=5.0)
+    # 2. Smart Stop-Limit (Gap-Through Recovery)
+    slim_gap_recovery_pct: float = Field(default=4.0, ge=1.0, le=15.0)
+    slim_rebound_trail_pct: float = Field(default=1.6, ge=0.5, le=6.0)
+    # 3. Smart Take-Profit (Breakout Momentum Ride)
+    tp_min_breakout_rvol: float = Field(default=1.35, ge=0.8, le=4.0)
+    tp_min_clv: float = Field(default=0.35, ge=-0.2, le=0.90)
+    tp_max_rejection_wick: float = Field(default=0.42, ge=0.15, le=0.75)
+    tp_ratchet_atr_mult: float = Field(default=1.75, ge=0.8, le=3.5)
+    # 4. Smart Trailing Stop (Regime-Adaptive Compression)
+    ts_compress_factor: float = Field(default=0.58, ge=0.35, le=0.85)
+    ts_min_wick_cushion: float = Field(default=0.36, ge=0.15, le=0.75)
+    ts_vol_regime_trigger: float = Field(default=1.35, ge=1.05, le=2.5)
 
 
 class SmartOrderRequest(BaseModel):
@@ -89,14 +109,19 @@ class SmartOrderRequest(BaseModel):
         "TAKE_PROFIT",
         "SMART_TRAILING_STOP",
         "TRAILING_STOP",
+        "SMART_BRACKET",
+        "BRACKET",
     ] = "SMART_LIMIT"
     limit_price: float = 90.0
     stop_limit_price: Optional[float] = None
+    bracket_stop_price: Optional[float] = None
+    bracket_take_profit_price: Optional[float] = None
     trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
     max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
     confirmation_bars: int = Field(default=2, ge=1, le=5)
     quantity: float = 10.0
     time_in_force: str = "Day"
+    outside_rth: bool = False
     protection_enabled: bool = True
     protection_mode: Literal[
         "ADAPTIVE_AUTO",
@@ -122,6 +147,8 @@ class SmartOrderRequest(BaseModel):
     # Optional L1/L2 microstructure fields injected by broker OMS in production
     spread_bps: Optional[float] = None
     order_book_imbalance: Optional[float] = None  # -1.0 (heavy sell) to +1.0 (heavy buy)
+    # Optional causal placement bar index (calibrates strictly on <= idx, scans forward from idx + 1)
+    order_placed_index: Optional[int] = None
 
 
 class MetricBreakdown(BaseModel):
@@ -849,8 +876,13 @@ def simulate_order_comparison(
     Simula y compara una Limit Order estándar frente a ShieldOrder Smart Limit
     (incluyendo modos pro-volumen: SMART_TRANCHES y TRAILING_FLOOR).
     """
+    cal_candles = (
+        candles[: req.order_placed_index + 1]
+        if (req.order_placed_index is not None and 2 <= req.order_placed_index < len(candles))
+        else candles
+    )
     calibration = calibrate_asset_rules(
-        candles,
+        cal_candles,
         req.candle_interval_minutes,
         risk_tolerance="MODERATE",
         tightening=req.portfolio_tightening,
@@ -858,13 +890,13 @@ def simulate_order_comparison(
     rules = get_preset_rules(
         req.preset,
         req.rules,
-        candles=candles,
+        candles=cal_candles,
         interval_minutes=req.candle_interval_minutes,
         tightening=req.portfolio_tightening,
     )
     limit_price = req.limit_price
     is_sell = req.side.upper() == "SELL"
-    metric_likelihoods = compute_metric_likelihoods(candles, req.candle_interval_minutes, rules, req.side)
+    metric_likelihoods = compute_metric_likelihoods(cal_candles, req.candle_interval_minutes, rules, req.side)
 
     # Dispatch non-Limit resting order types to Meridian Multi-Order-Type Engine v6.0
     otype = (req.order_type or "SMART_LIMIT").upper()
@@ -881,10 +913,17 @@ def simulate_order_comparison(
         return simulate_smart_take_profit(candles, req, rules, calibration, metric_likelihoods, helpers)
     if otype in ("SMART_TRAILING_STOP", "TRAILING_STOP"):
         return simulate_smart_trailing_stop(candles, req, rules, calibration, metric_likelihoods, helpers)
+    if otype in ("SMART_BRACKET", "BRACKET"):
+        return simulate_smart_bracket(candles, req, rules, calibration, metric_likelihoods, helpers)
 
-    # Find first touch of limit price
+    # Find first touch of limit price (strictly forward from order_placed_index when set)
+    start_scan = (
+        req.order_placed_index + 1
+        if (req.order_placed_index is not None and 0 <= req.order_placed_index < len(candles) - 1)
+        else min(12, len(candles) // 4)
+    )
     touch_idx: Optional[int] = None
-    for i in range(min(12, len(candles) // 4), len(candles)):
+    for i in range(start_scan, len(candles)):
         if is_sell and candles[i].high >= limit_price:
             touch_idx = i
             break
@@ -941,7 +980,14 @@ def simulate_order_comparison(
         "final_pnl_usd": std_final_pnl_usd,
     }
 
-    # --- 2. Evaluación con Nuestro Motor B2B (ShieldOrder) ---
+    # --- 2. Meridian Smart Limit Evaluation (includes Outside-RTH & Macro Catalyst Guard) ---
+    sess_reg = evaluate_session_liquidity_regime(touch_candle.timestamp, outside_rth=req.outside_rth, symbol=req.symbol)
+    macro_cat = detect_macro_catalyst(touch_candle.timestamp)
+    eff_rth_spread = req.spread_bps
+    if eff_rth_spread is None and (sess_reg["is_thin_liquidity"] or macro_cat["active"]):
+        base_est = 2.2 + (abs(touch_candle.high - touch_candle.low) / max(1e-6, compute_atr(candles[:max(2, touch_idx - 2)], 14))) * 2.8
+        eff_rth_spread = round(base_est * sess_reg["spread_multiplier"] * macro_cat["spread_multiplier"], 1)
+
     metrics = evaluate_toxicity_at_index(
         candles=candles,
         idx=touch_idx,
@@ -949,8 +995,8 @@ def simulate_order_comparison(
         interval_minutes=req.candle_interval_minutes,
         rules=rules,
         side=req.side,
-        earnings_window_active=req.earnings_window_active,
-        spread_bps=req.spread_bps,
+        earnings_window_active=req.earnings_window_active or macro_cat["active"],
+        spread_bps=eff_rth_spread,
         order_book_imbalance=req.order_book_imbalance,
     )
 
@@ -971,7 +1017,8 @@ def simulate_order_comparison(
     events: List[Dict[str, Any]] = []
     broker_volume_preserved_pct = 100.0
     tranches_executed: List[Dict[str, Any]] = []
-    flex_cap = limit_price * (0.97 if is_sell else 1.03)
+    # Strict Limit Price Guarantee: a Smart Limit never fills worse than the trader's limit price
+    flex_cap = limit_price
 
     if not is_dangerous:
         smart_result = {
@@ -1375,11 +1422,21 @@ def simulate_order_comparison(
         order_type=otype,
     )
 
+    limit_profile = build_limit_metrics_profile(
+        metrics=metrics,
+        rules=rules,
+        candles=candles,
+        idx=touch_idx,
+        symbol=req.symbol,
+        outside_rth=req.outside_rth,
+    )
+
     b2b_webhook_payload = {
-        "protocol_version": "meridian-oms/v6.0",
+        "protocol_version": "meridian-oms/v7.0",
         "symbol": req.symbol,
         "order_type": f"{otype}_{req.side.upper()}",
         "client_limit_price": limit_price,
+        "outside_rth": req.outside_rth,
         "protection_mode": req.protection_mode,
         "resolved_mode": effective_mode,
         "execution_zone": execution_zone,
@@ -1387,6 +1444,9 @@ def simulate_order_comparison(
         "decision": smart_result["status"],
         "broker_volume_preserved_pct": broker_volume_preserved_pct,
         "evaluation_latency_ms": 0.41,
+        "order_metrics_profile": limit_profile,
+        "macro_catalyst": macro_cat,
+        "session_regime": sess_reg,
         "risk_telemetry": {
             "toxicity_score": metrics.total_toxicity_score,
             "threshold": rules.toxicity_threshold,
@@ -1423,7 +1483,10 @@ def simulate_order_comparison(
             "primary_score": metrics.total_toxicity_score,
             "threshold": rules.toxicity_threshold,
             "flex_cap": round(flex_cap, 2),
+            "macro_catalyst": macro_cat["label"],
+            "session_regime": sess_reg["label"],
         },
+        "order_metrics_profile": limit_profile,
         "price_lines": [
             {"price": limit_price, "label": f"Limit ${limit_price:.2f}", "color": "#111110", "style": "dashed"},
         ],

@@ -28,6 +28,8 @@ class CopilotParsedRules(BaseModel):
     side: Optional[str] = None
     limit_price: Optional[float] = None
     stop_limit_price: Optional[float] = None
+    bracket_stop_price: Optional[float] = None
+    bracket_take_profit_price: Optional[float] = None
     trail_pct: Optional[float] = None
     max_stop_slippage_pct: Optional[float] = None
     protection_mode: str = "ADAPTIVE_AUTO"
@@ -60,9 +62,9 @@ def parse_natural_language_order(
             client = genai.Client(api_key=key)
             sys_instruction = (
                 "You are an institutional quantitative execution assistant embedded in Meridian Brokerage. "
-                "Convert the user's trading instruction into exact deterministic parameters for Meridian v6.0. "
+                "Convert the user's trading instruction into exact deterministic parameters for Meridian v7.0. "
                 "order_type must be one of: 'SMART_LIMIT', 'SMART_STOP_LOSS', 'SMART_STOP_LIMIT', "
-                "'SMART_TAKE_PROFIT', or 'SMART_TRAILING_STOP'. "
+                "'SMART_TAKE_PROFIT', 'SMART_TRAILING_STOP', or 'SMART_BRACKET'. "
                 "protection_mode can be 'ADAPTIVE_AUTO' (recommended 3-Zone engine), 'SMART_TRANCHES', "
                 "'TRAILING_FLOOR', 'INVALIDATE', 'REQUIRE_CONFIRMATION', 'CONFIRMATION_SHIELD', "
                 "'STAGED_EXIT', 'ADAPTIVE_COLLAR', 'STAGED_RECOVERY', 'PROFIT_RATCHET', 'SCALED_EXIT', "
@@ -98,7 +100,10 @@ def _heuristic_parse(prompt: str, default_limit_price: float) -> Dict[str, Any]:
     text = prompt.lower()
 
     # Detect order type (EN + ES)
-    if any(w in text for w in ["trailing", "trail ", "rastro", "dinamic stop", "stop dinámico"]):
+    if any(w in text for w in ["bracket", "oco", "one cancels", "entry and stop", "stop and target"]):
+        order_type = "SMART_BRACKET"
+        side = "SELL" if any(w in text for w in ["short", "sell entry", "vender"]) else "BUY"
+    elif any(w in text for w in ["trailing", "trail ", "rastro", "dinamic stop", "stop dinámico"]):
         order_type = "SMART_TRAILING_STOP"
         side = "BUY" if any(w in text for w in ["short", "cover", "buy"]) else "SELL"
     elif any(w in text for w in ["stop-limit", "stop limit", "gap recovery", "collar"]):
@@ -199,6 +204,8 @@ def _heuristic_parse(prompt: str, default_limit_price: float) -> Dict[str, Any]:
         "side": side,
         "limit_price": limit_price,
         "stop_limit_price": round(limit_price * (0.985 if side == "SELL" else 1.015), 2) if order_type == "SMART_STOP_LIMIT" else None,
+        "bracket_stop_price": round(limit_price * (0.96 if side == "BUY" else 1.04), 2) if order_type == "SMART_BRACKET" else None,
+        "bracket_take_profit_price": round(limit_price * (1.10 if side == "BUY" else 0.90), 2) if order_type == "SMART_BRACKET" else None,
         "trail_pct": trail_pct if order_type == "SMART_TRAILING_STOP" else None,
         "max_stop_slippage_pct": max_stop_slip,
         "protection_mode": mode,
@@ -323,6 +330,14 @@ def generate_audit_explanation(
             f"vs ${std['fill_price']:.2f} for a fixed {tel.get('base_trail_pct', 3.5)}% trail "
             f"({smart['value_added_pct']:+.2f}% / +${smart['capital_saved_usd']:.2f} improvement; "
             f"{tel.get('wick_sweeps_survived', 0)} noise sweep(s) absorbed)."
+        )
+    elif otype in ("SMART_BRACKET", "BRACKET"):
+        tel = sim_result.get("order_telemetry", {})
+        body = (
+            f"Full 3-Leg Smart Bracket lifecycle on {symbol}: entered @ ${smart.get('entry_price', 0):.2f} and exited @ ${smart['fill_price']:.2f} "
+            f"({tel.get('smart_r_multiple', 0):+.2f}R vs {tel.get('blind_r_multiple', 0):+.2f}R for Blind Bracket). "
+            f"Absorbed {tel.get('whipsaws_survived', 0)} stop-hunt sweep(s) with Hard Safety Floor ${tel.get('hard_safety_floor', 0):.2f} "
+            f"and generated {smart['value_added_pct']:+.2f}% (+${smart['capital_saved_usd']:.2f}) net lifecycle alpha."
         )
     elif status == "EXECUTED_SAFE":
         body = (

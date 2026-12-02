@@ -28,11 +28,13 @@ import httpx
 from engine import (
     Candle,
     RiskRules,
+    SmartOrderRequest,
     calibrate_asset_rules,
     evaluate_toxicity_at_index,
+    simulate_order_comparison,
 )
-from market_data import YAHOO_HEADERS, _extract_candles_from_yahoo
-from lab_db import save_benchmark_run
+from market_data import YAHOO_HEADERS, _extract_candles_from_yahoo, _load_offline_snapshot
+from lab_db import save_benchmark_run, save_suite_benchmark
 
 BENCHMARK_UNIVERSE: List[Tuple[str, str]] = [
     ("ASML", "Semiconductors"),
@@ -537,4 +539,214 @@ async def run_historical_benchmark(
     }
 
     save_benchmark_run(run_id, summary, all_trades)
+    return summary
+
+
+def _compute_t_stat(diffs: List[float]) -> float:
+    if len(diffs) < 3:
+        return 0.0
+    mu = statistics.mean(diffs)
+    sd = statistics.stdev(diffs)
+    if sd <= 1e-9:
+        return 0.0
+    return round(mu / (sd / math.sqrt(len(diffs))), 2)
+
+
+async def run_multi_order_suite_benchmark(
+    notional_per_order_usd: float = 10_000.0,
+) -> Dict[str, Any]:
+    """
+    Meridian v7.0 · Full 5-Order-Type Real Historical Empirical Study (Zero Look-Ahead Bias).
+    Evaluates all 5 resting order types across 2 years of real US equity daily bars (+ QQQ benchmark):
+      1. Smart Limit        (-3.5% BUY dip limit)
+      2. Smart Stop-Loss    (-3.5% SELL protective stop, -2.0% Hard Safety Floor)
+      3. Smart Stop-Limit   (-3.5% SELL stop / -4.5% limit floor)
+      4. Smart Take-Profit  (+5.0% SELL target, 100% Hard Profit Floor)
+      5. Smart Trailing Stop (5.5% SELL trailing stop)
+    """
+    t_start = time.time()
+    series_map: Dict[str, Tuple[str, List[Candle]]] = {}
+
+    try:
+        async with httpx.AsyncClient(timeout=18.0) as client:
+            bench_raw = await _fetch_2y_daily_series(client, "QQQ")
+            bench_map: Dict[int, float] = {}
+            if bench_raw:
+                bts = bench_raw.get("timestamp") or []
+                bcl = bench_raw.get("indicators", {}).get("quote", [{}])[0].get("close") or []
+                for ts, cl in zip(bts, bcl):
+                    if cl is not None:
+                        bench_map[int(ts)] = float(cl)
+                        bench_map[int(ts) // 86400] = float(cl)
+
+            tasks = [_fetch_2y_daily_series(client, sym) for sym, _ in BENCHMARK_UNIVERSE]
+            raw_results = await asyncio.gather(*tasks)
+            for (symbol, sector), raw in zip(BENCHMARK_UNIVERSE, raw_results):
+                if not raw:
+                    continue
+                cands = _extract_candles_from_yahoo(raw, bench_map)
+                if len(cands) >= 90:
+                    series_map[symbol] = (sector, cands)
+    except Exception:
+        pass
+
+    # Offline fallback if remote market data is unreachable
+    if len(series_map) < 4:
+        snap = _load_offline_snapshot()
+        for k, v in snap.items():
+            if k.startswith("live::") and k.endswith("::1d"):
+                sym = k.split("::")[1]
+                cands = [Candle(**c) for c in v.get("candles", [])]
+                if len(cands) >= 60:
+                    series_map[sym] = ("Equities", cands)
+
+    order_types_all = (
+        "SMART_LIMIT",
+        "SMART_STOP_LOSS",
+        "SMART_STOP_LIMIT",
+        "SMART_TAKE_PROFIT",
+        "SMART_TRAILING_STOP",
+        "SMART_BRACKET",
+    )
+    buckets: Dict[str, Dict[str, Any]] = {
+        ot: {
+            "order_type": ot,
+            "windows_evaluated": 0,
+            "triggered_count": 0,
+            "interventions_count": 0,
+            "diffs_pct": [],
+            "diffs_usd": [],
+            "vol_preserved": [],
+            "blind_vol": [],
+            "special_count": 0,
+        }
+        for ot in order_types_all
+    }
+
+    for sym, (sector, candles) in series_map.items():
+        n = len(candles)
+        # Rolling strictly-causal windows: 50 prior bars for calibration (0..50) + 25 forward bars (51..75)
+        for t0 in range(55, n - 26, 15):
+            win = candles[t0 - 50 : t0 + 26]
+            placed_idx = 50
+            ref_px = win[placed_idx].close
+            if ref_px <= 0 or len(win) < 76:
+                continue
+            qty = round(notional_per_order_usd / ref_px, 4)
+
+            specs = [
+                ("SMART_LIMIT", "BUY", round(ref_px * 0.96, 2), None, 3.5, None, None),
+                ("SMART_STOP_LOSS", "SELL", round(ref_px * 0.96, 2), None, 3.5, None, None),
+                ("SMART_STOP_LIMIT", "SELL", round(ref_px * 0.96, 2), round(ref_px * 0.95, 2), 3.5, None, None),
+                ("SMART_TAKE_PROFIT", "SELL", round(ref_px * 1.05, 2), None, 3.5, None, None),
+                ("SMART_TRAILING_STOP", "SELL", round(ref_px * 0.945, 2), None, 5.5, None, None),
+                ("SMART_BRACKET", "BUY", round(ref_px * 0.975, 2), None, 3.5, round(ref_px * 0.935, 2), round(ref_px * 1.045, 2)),
+            ]
+            for ot, side, trig_px, sl_px, tr_pct, br_sl, br_tp in specs:
+                b = buckets[ot]
+                b["windows_evaluated"] += 1
+                req = SmartOrderRequest(
+                    symbol=sym,
+                    candle_interval_minutes=390,
+                    side=side,
+                    order_type=ot,
+                    limit_price=trig_px,
+                    stop_limit_price=sl_px,
+                    bracket_stop_price=br_sl,
+                    bracket_take_profit_price=br_tp,
+                    trail_pct=tr_pct,
+                    max_stop_slippage_pct=2.0,
+                    confirmation_bars=2,
+                    quantity=qty,
+                    protection_enabled=True,
+                    protection_mode="ADAPTIVE_AUTO",
+                    preset="AUTO_SIGMA",
+                    order_placed_index=placed_idx,
+                )
+                res = simulate_order_comparison(win, req)
+                if not res.get("touched"):
+                    continue
+                b["triggered_count"] += 1
+                sm = res["smart_order"]
+                std = res["standard_order"]
+                val_pct = float(sm.get("value_added_pct", 0.0))
+                # Honest signed dollar impact (includes negative floor-bounded cases too!)
+                if ot in ("SMART_LIMIT", "SMART_BRACKET"):
+                    signed_usd = round(float(sm.get("final_pnl_usd", 0.0)) - float(std.get("final_pnl_usd", 0.0)), 2)
+                else:
+                    signed_usd = round((val_pct / 100.0) * notional_per_order_usd, 2)
+
+                b["diffs_pct"].append(val_pct)
+                b["diffs_usd"].append(signed_usd)
+                b["vol_preserved"].append(float(sm.get("broker_volume_preserved_pct", 100.0)))
+                b["blind_vol"].append(0.0 if std.get("stranded_unfilled") else 100.0)
+
+                z = str(sm.get("execution_zone", ""))
+                if not z.startswith("ZONE_1"):
+                    b["interventions_count"] += 1
+
+                if ot == "SMART_STOP_LOSS" and sm.get("whipsaw_avoided"):
+                    b["special_count"] += 1
+                elif ot == "SMART_STOP_LIMIT" and std.get("stranded_unfilled"):
+                    b["special_count"] += 1
+                elif ot == "SMART_TAKE_PROFIT" and val_pct > 0.1:
+                    b["special_count"] += 1
+                elif ot == "SMART_TRAILING_STOP" and z == "ZONE_3_TOXIC_COMPRESSION":
+                    b["special_count"] += 1
+                elif ot == "SMART_LIMIT" and val_pct > 0.1:
+                    b["special_count"] += 1
+                elif ot == "SMART_BRACKET" and val_pct > 0.1:
+                    b["special_count"] += 1
+
+    special_labels = {
+        "SMART_LIMIT": "Toxic entries improved",
+        "SMART_STOP_LOSS": "Stop-hunt whipsaws avoided",
+        "SMART_STOP_LIMIT": "Stranded gap-throughs rescued",
+        "SMART_TAKE_PROFIT": "Breakouts extended above target",
+        "SMART_TRAILING_STOP": "Toxic breakdown compressions",
+        "SMART_BRACKET": "Full-lifecycle OCO trades improved",
+    }
+
+    rows: List[Dict[str, Any]] = []
+    total_triggered = 0
+    total_net_usd = 0.0
+    for ot in order_types_all:
+        b = buckets[ot]
+        trig = b["triggered_count"]
+        total_triggered += trig
+        net_usd = round(sum(b["diffs_usd"]), 2)
+        total_net_usd += net_usd
+        inter_diffs = [d for d in b["diffs_pct"] if abs(d) > 0.001]
+        improved = sum(1 for d in inter_diffs if d > 0)
+        rows.append({
+            "order_type": ot,
+            "order_label": ot.replace("_", " ").title(),
+            "windows_evaluated": b["windows_evaluated"],
+            "triggered_count": trig,
+            "interventions_count": b["interventions_count"],
+            "intervention_rate_pct": round((b["interventions_count"] / max(1, trig)) * 100.0, 1),
+            "avg_alpha_all_pct": _safe_mean(b["diffs_pct"]),
+            "avg_alpha_intervened_pct": _safe_mean(inter_diffs),
+            "t_stat": _compute_t_stat(b["diffs_pct"]),
+            "intervention_win_rate_pct": round((improved / max(1, len(inter_diffs))) * 100.0, 1) if inter_diffs else 0.0,
+            "total_net_lift_usd": net_usd,
+            "avg_vol_preserved_pct": _safe_mean(b["vol_preserved"]) if b["vol_preserved"] else 100.0,
+            "blind_vol_pct": _safe_mean(b["blind_vol"]) if b["blind_vol"] else 100.0,
+            "special_label": special_labels[ot],
+            "special_count": b["special_count"],
+        })
+
+    run_id = f"SUITE-{str(uuid.uuid4())[:8].upper()}"
+    summary = {
+        "run_id": run_id,
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "elapsed_seconds": round(time.time() - t_start, 2),
+        "universe_size": len(series_map),
+        "symbols_loaded": sorted(series_map.keys()),
+        "notional_per_order_usd": notional_per_order_usd,
+        "total_orders_triggered": total_triggered,
+        "total_net_lift_usd": round(total_net_usd, 2),
+        "order_type_results": rows,
+    }
+    save_suite_benchmark(run_id, summary)
     return summary

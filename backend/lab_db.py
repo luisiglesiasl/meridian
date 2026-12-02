@@ -176,6 +176,15 @@ def init_db() -> None:
             )
             """
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS suite_benchmarks (
+                run_id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                summary_json TEXT NOT NULL
+            )
+            """
+        )
         # Migración segura de columnas opcionales en shadow_orders
         existing_cols = {row[1] for row in cur.execute("PRAGMA table_info(shadow_orders)").fetchall()}
         if "session_id" not in existing_cols:
@@ -792,4 +801,34 @@ def list_compliance_receipts(limit: int = 50) -> List[Dict[str, Any]]:
         return [json.loads(r["payload_json"]) for r in rows]
     finally:
         conn.close()
+
+
+def save_suite_benchmark(run_id: str, summary: Dict[str, Any]) -> None:
+    conn = _get_conn()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO suite_benchmarks (run_id, created_at, summary_json) VALUES (?, ?, ?)",
+            (run_id, int(time.time()), json.dumps(summary)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_latest_suite_benchmark() -> Optional[Dict[str, Any]]:
+    conn = _get_conn()
+    try:
+        row = conn.execute(
+            "SELECT run_id, created_at, summary_json FROM suite_benchmarks ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "run_id": row["run_id"],
+            "created_at": row["created_at"],
+            "summary": json.loads(row["summary_json"]),
+        }
+    finally:
+        conn.close()
+
 

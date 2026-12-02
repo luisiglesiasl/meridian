@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/vendor/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261202-v6" />
+  <link rel="stylesheet" href="/styles.css?v=20261202-v7" />
 </head>
 <body>
   <!-- TOPBAR · ATELIER EDITORIAL -->
@@ -21,7 +21,7 @@
       </div>
       <div class="ib-brand-text">
         <span class="ib-name">Meridian<span class="ib-name-sub">Brokerage</span></span>
-        <span class="ib-plugin-tag">Smart Order Suite · v6.0</span>
+        <span class="ib-plugin-tag">Smart Order Suite · v7.0</span>
       </div>
     </div>
 
@@ -381,6 +381,11 @@
         <div id="eaTranchesList" class="ea-tranches-list"></div>
       </div>
 
+      <div id="eaMetricsProfileWrap" class="ea-profile-wrap hidden">
+        <span id="eaMetricsProfileTitle" class="ea-sec-lbl">ORDER-SPECIFIC MICROSTRUCTURE PROFILE</span>
+        <div id="eaMetricsProfileGrid" class="ea-profile-grid"></div>
+      </div>
+
       <div class="ea-telemetry-grid" id="eaTelemetryGrid"></div>
 
       <div class="ea-flags-wrap">
@@ -587,6 +592,7 @@
               <p class="pf-vh-sub">Real-time portfolio health, volatility budget, and pre-trade simulation linked to your Smart Limit.</p>
             </div>
             <div class="pf-vh-actions">
+              <button type="button" id="btnSyncPortfolioPrices" class="pf-vh-btn-glass" title="Refresh all holdings against real live market quotes">Sync Live Prices</button>
               <button type="button" id="btnOpenQuantPopup" class="pf-vh-btn-glass">Pre-Trade Impact &#8599;</button>
               <button type="button" id="btnOpenProfileModal" class="pf-vh-btn-glass">Profile &amp; Limits</button>
               <button type="button" id="btnApplyOptimalFull" class="pf-vh-btn-glass hidden">Apply Recipe &rarr;</button>
@@ -1218,6 +1224,48 @@
           <div id="fwdSessionsTableWrap" class="orders-table-wrap" style="margin-top:10px;"></div>
         </div>
 
+        <!-- MERIDIAN v7.0 · 6-ORDER-TYPE REAL EMPIRICAL SUITE BENCHMARK -->
+        <div class="white-card" style="margin-top:14px;">
+          <div class="orders-head">
+            <div>
+              <span class="exec-eyebrow" style="margin-bottom:3px;">MERIDIAN v7.0 · MULTI-ORDER EMPIRICAL VALIDATION</span>
+              <h3>6-Order-Type Quantitative Study (20 US Equities · 2 Years · Zero Look-Ahead)</h3>
+              <p class="muted-sm">Strictly forward-causal rolling windows (50-bar pre-order σ calibration + 25-bar forward evaluation) comparing Blind vs. Meridian Smart Execution across all 6 order types ($10,000/order, honest signed PnL).</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="btnRunSuiteBenchmark" class="ib-btn-blue">Run 6-Order Study</button>
+            </div>
+          </div>
+
+          <div id="suiteBenchmarkStatusMsg" class="muted-sm" style="margin-bottom:10px;">Loading latest multi-order empirical study...</div>
+
+          <div id="suiteBenchmarkWrap" class="hidden">
+            <div class="exec-kpi-grid" style="margin-bottom:12px;">
+              <div class="exec-kpi-box highlight">
+                <span>Total Net Lift (Signed)</span>
+                <strong id="suiteTotalLift">--</strong>
+                <small id="suiteOrdersCount">-- triggered across 20 US equities</small>
+              </div>
+              <div class="exec-kpi-box">
+                <span>Top Alpha Order Type</span>
+                <strong id="suiteTopOrder">--</strong>
+                <small id="suiteTopTstat">--</small>
+              </div>
+              <div class="exec-kpi-box">
+                <span>Avg Broker Vol. Retained</span>
+                <strong id="suiteAvgVol">--</strong>
+                <small>vs. Blind Broker execution</small>
+              </div>
+              <div class="exec-kpi-box">
+                <span>Statistically Significant</span>
+                <strong id="suiteSigCount">--</strong>
+                <small>Order types with t &ge; 2.0 (95% CI)</small>
+              </div>
+            </div>
+            <div id="suiteBenchmarkTableWrap" class="orders-table-wrap"></div>
+          </div>
+        </div>
+
         <div class="white-card" style="margin-top:14px;">
           <div class="orders-head">
             <div>
@@ -1331,6 +1379,7 @@
                   <option value="SMART_STOP_LIMIT">Smart Stop-Limit</option>
                   <option value="SMART_TAKE_PROFIT">Smart Take-Profit</option>
                   <option value="SMART_TRAILING_STOP">Smart Trailing Stop</option>
+                  <option value="SMART_BRACKET">Smart Bracket (OCO)</option>
                 </optgroup>
                 <optgroup label="Standard Orders (Unprotected)">
                   <option value="LIMIT">Limit (Standard)</option>
@@ -1338,6 +1387,7 @@
                   <option value="STOP_LIMIT">Stop-Limit (Standard)</option>
                   <option value="TAKE_PROFIT">Take-Profit (Standard)</option>
                   <option value="TRAILING_STOP">Trailing Stop (Fixed)</option>
+                  <option value="BRACKET">Bracket (Standard OCO)</option>
                 </optgroup>
               </select>
             </div>
@@ -1372,6 +1422,24 @@
                 <option value="2" selected>2 Bars (Rec.)</option>
                 <option value="3">3 Bars (Patient)</option>
               </select>
+            </div>
+          </div>
+
+          <!-- SMART BRACKET (OCO) 3-LEG PARAMETERS (ONLY SHOWN FOR SMART_BRACKET / BRACKET) -->
+          <div id="bracketParamWrap" class="bracket-param-wrap hidden">
+            <div class="ticket-grid-2">
+              <div>
+                <label class="ib-label">STOP-LOSS LEG ($)</label>
+                <input id="inputBracketStop" type="number" step="0.5" value="0" class="ib-input" />
+              </div>
+              <div>
+                <label class="ib-label">TAKE-PROFIT LEG ($)</label>
+                <input id="inputBracketTp" type="number" step="0.5" value="0" class="ib-input" />
+              </div>
+            </div>
+            <div class="bracket-rr-row">
+              <span id="bracketRrPill" class="bracket-rr-pill">Planned R:R --</span>
+              <span class="bracket-rr-hint">OCO Legs · Anti-Stop-Hunt + Profit Ratchet</span>
             </div>
           </div>
 
@@ -1428,8 +1496,10 @@
 
                 <details id="ticketMetricsDetails" class="ticket-metrics-accordion" open>
                   <summary>
-                    <span>Customize 5 Metrics (Probability Gradient)</span>
+                    <span id="ticketMetricsSummaryTitle">Customize 5 Metrics (Probability Gradient)</span>
                   </summary>
+                  <!-- DYNAMIC ORDER-SPECIFIC MICROSTRUCTURE SLIDERS (STOP-LOSS / STOP-LIMIT / TAKE-PROFIT / TRAILING STOP) -->
+                  <div id="orderSpecificSliders" class="custom-sliders hidden"></div>
                   <div id="customSliders" class="custom-sliders">
                     <div class="prob-legend-mini">
                       <span><i class="leg-dot leg-green"></i>Likely</span>
@@ -1526,6 +1596,7 @@
               </select>
             </div>
           </div>
+          <div id="rthSessionNote" class="rth-session-note hidden"></div>
 
           <!-- FILL / TRIGGER PROBABILITY COMPACT CARD -->
           <div class="fill-prob-box" id="ticketFillProbBox">
@@ -1585,6 +1656,6 @@
     </aside>
   </main>
 
-  <script src="/app.js?v=20261202-v6"></script>
+  <script src="/app.js?v=20261202-v7"></script>
 </body>
 </html>

@@ -48,17 +48,23 @@ Validated **100% causally (zero look-ahead bias)** across **45,376 real US equit
 | **Pre-Trade Sidecar Latency** | **`0.10 ms` mean · `0.17 ms` p99** | `9,627` evals/sec single-thread · Docker VPC sidecar · zero LLM in path |
 | **Regulatory Auditability** | **MiFID II Art. 27 · SHA-256** | Deterministic `MRD-AUD-` cryptographic receipt emitted on every order decision |
 
-### Meridian v6.0 · Multi-Order-Type Smart Execution Suite
+### Meridian v7.0 · Full 6-Order-Type Smart Execution Suite & Order-Specific Microstructure
 
-Beyond Limit Orders, Meridian applies strictly causal (`<1 ms`, zero look-ahead) microstructure evaluation across **all 5 resting/conditional retail order types** (excluding immediate Market Orders):
+Beyond Limit Orders, Meridian v7.0 evaluates **order-type-specific causal microstructure metrics** (`<1 ms`, zero look-ahead) across **all 6 resting/conditional retail order types** — backed by a 2-year, 20-equity strictly forward-causal empirical benchmark (**2,394 triggered orders, `+$110,819` net signed lift, `99.0%` average broker volume preserved**):
 
-| Smart Order Type | Retail Failure Mode Solved | 3-Zone Causal Engine | Real Historical Proof |
+| Smart Order Type | Specialized Microstructure Metrics | 3-Zone Causal Engine | 2-Year Empirical Proof (20 US Equities) |
 | :--- | :--- | :--- | :--- |
-| **Smart Limit** (`SMART_LIMIT`) | Catching falling knives / earnings gaps | Z1 Direct Fill · Z2 Causal Trailing Floor · Z3 Metric Tranches (30/35/35) | `ASML Oct '24` (`+3.34%`, 100% vol) · `NVDA DeepSeek` (`+3.23%`, 100% vol) |
-| **Smart Stop-Loss** (`SMART_STOP_LOSS`) | Stop-hunts, flash wicks & opening spread blowouts | Z1 Immediate Genuine Breakdown Exit · Z2 Confirmation Shield + Hard Catastrophic Floor · Z3 50/50 Staged De-Risk | `TSLA Oct '24` (`+63.98%` whipsaw saved, Hard Floor armed) |
-| **Smart Stop-Limit** (`SMART_STOP_LIMIT`) | Overnight gap-through leaving Stop-Limits stranded unfilled | Z1 Orderly Band · Z2 Adaptive Spread Collar · Z3 40/60 Staged Liquidity Recovery | `SMCI Oct '24` (`+31.16%` rescued vs Blind Stranded, 100% vol) |
-| **Smart Take-Profit** (`SMART_TAKE_PROFIT`) | Capping winners early into institutional breakouts | Z1 Climax Profit Lock · Z2 Profit-Floor Ratchet (100% Hard Floor) · Z3 40/30/30 Scale-Out | `NVDA May '24` (`+7.66%` extra alpha, 100% vol) |
-| **Smart Trailing Stop** (`SMART_TRAILING_STOP`) | Mid-trend noise shakeouts & lagging crash exits | Z1 Calibrated Trail · Z2 Wick-Absorption Cushion · Z3 Toxic Breakdown Compression (`0.58x`) | `META Jan '25` (`+2.68%` higher exit, 100% vol) |
+| **Smart Limit** (`SMART_LIMIT`) | Drop Velocity, RVOL, ATR Spike, RSI, Index Divergence, Opening Gap | Z1 Direct Fill · Z2 Causal Trailing Floor · Z3 Metric Tranches (30/35/35) | `68.9%` toxic entry win rate (`96.6%` vol) · `ASML Oct '24` (`+3.34%`) · `NVDA DeepSeek` (`+3.23%`) |
+| **Smart Stop-Loss** (`SMART_STOP_LOSS`) | **Defense Wick Absorption**, **Breakdown RVOL**, **Close Reclaim (CLV)**, **Amihud Illiquidity Vacuum** | Z1 Genuine Breakdown Exit · Z2 Anti-Stop-Hunt Confirmation Shield + Hard Floor · Z3 50/50 De-Risk | **`+0.48%` all-order alpha (`t = +2.22`)**, `+$16,945` net lift · `TSLA Oct '24` (`+63.98%`) |
+| **Smart Stop-Limit** (`SMART_STOP_LIMIT`) | **Gap-Past-Limit Severity**, **Shock RVOL**, **Volatility Regime (ATR5/20)**, **Rebound Trail** | Z1 Orderly Band · Z2 2-Bar Causal Adaptive Collar · Z3 40/60 Staged Gap Recovery | **`+4.44%` intervened alpha (`75%` win)**, `99.1%` fill rate vs `97.1%` blind · `SMCI Oct '24` (`+31.16%`) |
+| **Smart Take-Profit** (`SMART_TAKE_PROFIT`) | **Breakout RVOL**, **Close Location Value (CLV)**, **Kaufman Trend Purity (ER)**, **Climax Rejection Wick** | Z1 Exhausted Profit Lock · Z2 Profit-Floor Ratchet (100% Hard Floor) · Z3 40/30/30 Scale-Out | **`+0.32%` all-order alpha (`t = +3.58`, `80.9%` win)**, `+$11,991` lift · `NVDA May '24` (`+7.96%`) |
+| **Smart Trailing Stop** (`SMART_TRAILING_STOP`) | **Volatility Regime (ATR5/ATR20)**, **Kaufman ER**, **Wick-Absorption Cushion**, **Toxic Compression** | Z1 Calibrated Trail · Z2 Noise-Wick Cushion · Z3 Toxic Breakdown Compression (`0.58x`) | **`+0.97%` all-order alpha (`t = +6.75`, `81.1%` win)**, `+$54,212` lift · `META Jan '25` (`+2.68%`) |
+| **Smart Bracket (OCO)** (`SMART_BRACKET`) | **Coordinated 3-Leg Entry + Anti-Stop-Hunt Stop + Momentum-Ride TP** (`Planned R:R` → `Realized R-Multiple`) | Leg 1 Smart Entry → Leg 2 Anti-Stop-Hunt OCO Stop → Leg 3 Profit-Ratchet OCO Target | **`+0.63%` all-order alpha (`t = +2.87`)**, `+$25,423` lift (`100%` vol) · `TSLA Oct '24` (`+5.81R`, `+16.61%`) |
+
+**Additional v7.0 Production Capabilities:**
+- **Macro Catalyst & Extended-Hours (`Outside RTH`) Liquidity Guard**: deterministic `<0.1 ms` calendar (`FOMC`, `CPI`, `NFP`, `Quad Witching`) + Pre/After-Hours thin-book spread & stop-hunt calibration (`GET /api/v1/market/catalysts`).
+- **Live Mark-to-Market Portfolio Price Sync**: 1-click parallel live quote sync across all holdings in Portfolio Overview persisted to SQLite (`POST /api/v1/portfolio/sync-prices`).
+- **6-Order-Type Live Lab Empirical Suite**: interactive multi-order benchmark (`POST /api/v1/benchmark/run-suite`, `GET /api/v1/benchmark/suite-latest`) persisted in SQLite.
 
 ---
 

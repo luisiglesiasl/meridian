@@ -9,7 +9,9 @@ Servidor API B2B v5.0 · ShieldOrder Execution Suite (Tail-Precision 3-Zone Adap
 """
 
 from __future__ import annotations
+import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import time
 import uuid
 from pathlib import Path
@@ -36,6 +38,10 @@ from engine import (
 from smart_orders_engine import (
     evaluate_stop_hunt_whipsaw_score,
     evaluate_breakout_momentum_score,
+)
+from catalyst_calendar import (
+    detect_macro_catalyst,
+    evaluate_session_liquidity_regime,
 )
 from market_data import (
     REAL_CRASH_CASES,
@@ -70,8 +76,9 @@ from lab_db import (
     load_user_portfolio_json,
     upsert_compliance_receipt,
     list_compliance_receipts,
+    get_latest_suite_benchmark,
 )
-from benchmark_engine import run_historical_benchmark
+from benchmark_engine import run_historical_benchmark, run_multi_order_suite_benchmark
 from forward_tester import forward_autopilot, launch_daily_forward_session
 
 
@@ -86,13 +93,14 @@ async def app_lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Meridian · Context-Aware Smart Order Suite & Pre-Trade OMS API",
-    version="6.0.0",
+    version="7.0.0",
     lifespan=app_lifespan,
     description=(
-        "Deterministic (<1 ms) B2B pre-trade execution sidecar for retail brokerages across the full resting order suite: "
+        "Deterministic (<1 ms) B2B pre-trade execution sidecar for retail brokerages across the complete 6-order resting suite: "
         "Smart Limit (3-Zone Adverse-Selection Shield), Smart Stop-Loss (Anti-Stop-Hunt + Hard Safety Floor), "
         "Smart Stop-Limit (Gap-Through Liquidity Recovery), Smart Take-Profit (Profit-Floor Momentum Ratchet), "
-        "and Smart Trailing Stop (Regime-Adaptive Compression), backed by conditional Monte Carlo, portfolio intelligence, and SHA-256 MiFID II receipts."
+        "Smart Trailing Stop (Regime-Adaptive Compression), and Smart Bracket OCO (3-Leg Coordinated Lifecycle), "
+        "backed by order-specific microstructure metrics, macro/RTH liquidity guards, empirical multi-order benchmarks, and SHA-256 MiFID II receipts."
     ),
 )
 
@@ -101,14 +109,16 @@ async def api_health():
     snap_ok = (Path(__file__).resolve().parent / "data" / "offline_market_snapshot.json").exists()
     return {
         "status": "ok",
-        "service": "Meridian v6.0",
+        "service": "Meridian v7.0",
         "order_types_supported": [
             "SMART_LIMIT",
             "SMART_STOP_LOSS",
             "SMART_STOP_LIMIT",
             "SMART_TAKE_PROFIT",
             "SMART_TRAILING_STOP",
+            "SMART_BRACKET",
         ],
+        "macro_catalyst_calendar_ready": True,
         "offline_resilience_ready": snap_ok,
     }
 
@@ -162,6 +172,7 @@ VALID_ORDER_TYPES = {
     "SMART_STOP_LIMIT", "STOP_LIMIT",
     "SMART_TAKE_PROFIT", "TAKE_PROFIT",
     "SMART_TRAILING_STOP", "TRAILING_STOP",
+    "SMART_BRACKET", "BRACKET",
 }
 
 VALID_PROTECTION_MODES = {
@@ -189,12 +200,15 @@ class SimulationAPIRequest(BaseModel):
     order_type: str = "SMART_LIMIT"
     limit_price: float = 0.0
     stop_limit_price: Optional[float] = None
+    bracket_stop_price: Optional[float] = None
+    bracket_take_profit_price: Optional[float] = None
     trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
     max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
     confirmation_bars: int = Field(default=2, ge=1, le=5)
     quantity: float = 10.0
     side: str = "BUY"
     time_in_force: str = "Day"
+    outside_rth: bool = False
     protection_enabled: bool = True
     protection_mode: str = "ADAPTIVE_AUTO"
     preset: str = "AUTO_SIGMA"
@@ -211,6 +225,8 @@ class PlaceLiveOrderRequest(BaseModel):
     order_type: str = "SMART_LIMIT"
     limit_price: float
     stop_limit_price: Optional[float] = None
+    bracket_stop_price: Optional[float] = None
+    bracket_take_profit_price: Optional[float] = None
     trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
     max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
     confirmation_bars: int = Field(default=2, ge=1, le=5)
@@ -235,10 +251,13 @@ class BrokerLiveCheckRequest(BaseModel):
     side: str = "BUY"
     limit_price: float = 1280.0
     stop_limit_price: Optional[float] = None
+    bracket_stop_price: Optional[float] = None
+    bracket_take_profit_price: Optional[float] = None
     trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
     max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
     quantity: float = 10.0
     candle_interval_minutes: int = 5
+    outside_rth: bool = False
     preset: str = "AUTO_SIGMA"
     protection_mode: str = "ADAPTIVE_AUTO"
     earnings_window_active: bool = False
@@ -267,6 +286,20 @@ async def api_search_tickers(q: str = Query(default="")):
 @app.get("/api/v1/market/real-cases", tags=["1. Mercado Real"])
 async def api_real_cases():
     return {"cases": REAL_CRASH_CASES}
+
+
+@app.get("/api/v1/market/catalysts", tags=["1. Mercado Real"])
+async def api_market_catalysts(
+    symbol: str = Query(default="ASML"),
+    outside_rth: bool = Query(default=False),
+):
+    now_ts = int(time.time())
+    return {
+        "symbol": symbol.upper(),
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "macro_catalyst": detect_macro_catalyst(now_ts),
+        "session_regime": evaluate_session_liquidity_regime(now_ts, outside_rth=outside_rth, symbol=symbol.upper()),
+    }
 
 
 @app.get("/api/v1/market/quote", tags=["1. Mercado Real"])
@@ -397,6 +430,21 @@ async def run_simulation(req: SimulationAPIRequest):
         else:
             effective_stop_limit = round(effective_limit * (0.985 if safe_side == "SELL" else 1.015), 2)
 
+    effective_bracket_stop = req.bracket_stop_price
+    effective_bracket_tp = req.bracket_take_profit_price
+    if safe_order_type in ("SMART_BRACKET", "BRACKET"):
+        is_short = safe_side == "SELL"
+        if effective_bracket_stop is None or effective_bracket_stop <= 0:
+            if bundle["case_info"] and bundle["case_info"].get("suggested_bracket_stop_price"):
+                effective_bracket_stop = float(bundle["case_info"]["suggested_bracket_stop_price"])
+            else:
+                effective_bracket_stop = round(effective_limit * (1.04 if is_short else 0.96), 2)
+        if effective_bracket_tp is None or effective_bracket_tp <= 0:
+            if bundle["case_info"] and bundle["case_info"].get("suggested_bracket_take_profit_price"):
+                effective_bracket_tp = float(bundle["case_info"]["suggested_bracket_take_profit_price"])
+            else:
+                effective_bracket_tp = round(effective_limit * (0.91 if is_short else 1.09), 2)
+
     earnings_active = (
         req.earnings_window_override
         if req.earnings_window_override is not None
@@ -415,11 +463,14 @@ async def run_simulation(req: SimulationAPIRequest):
         order_type=safe_order_type,
         limit_price=effective_limit,
         stop_limit_price=effective_stop_limit,
+        bracket_stop_price=effective_bracket_stop,
+        bracket_take_profit_price=effective_bracket_tp,
         trail_pct=req.trail_pct,
         max_stop_slippage_pct=req.max_stop_slippage_pct,
         confirmation_bars=req.confirmation_bars,
         quantity=req.quantity,
         time_in_force=req.time_in_force,
+        outside_rth=req.outside_rth,
         protection_enabled=req.protection_enabled,
         protection_mode=safe_mode,
         preset=safe_preset,
@@ -443,6 +494,10 @@ async def run_simulation(req: SimulationAPIRequest):
     if comparison.get("audit_receipt"):
         _record_audit_receipt(comparison["audit_receipt"])
 
+    ref_ts = candles[-1].timestamp if candles else int(time.time())
+    session_regime = evaluate_session_liquidity_regime(ref_ts, outside_rth=req.outside_rth, symbol=bundle["symbol"])
+    macro_catalyst = detect_macro_catalyst(ref_ts)
+
     return {
         "symbol": bundle["symbol"],
         "timeframe": bundle["timeframe"],
@@ -453,6 +508,11 @@ async def run_simulation(req: SimulationAPIRequest):
         "suggested_limit_price": bundle["suggested_limit_price"],
         "effective_limit_price": effective_limit,
         "effective_stop_limit_price": effective_stop_limit,
+        "effective_bracket_stop_price": effective_bracket_stop,
+        "effective_bracket_take_profit_price": effective_bracket_tp,
+        "outside_rth": req.outside_rth,
+        "session_regime": session_regime,
+        "macro_catalyst": macro_catalyst,
         "asset_stats": bundle["asset_stats"],
         "earnings_window_active": earnings_active,
         "earnings_label": bundle["earnings_label"],
@@ -484,6 +544,7 @@ async def place_live_order(req: PlaceLiveOrderRequest):
     order_id = f"MRD-{str(uuid.uuid4())[:6].upper()}"
     otype = req.order_type.upper() if req.order_type.upper() in VALID_ORDER_TYPES else "SMART_LIMIT"
     is_stop_lim_order = otype in ("SMART_STOP_LIMIT", "STOP_LIMIT")
+    is_bracket_order = otype in ("SMART_BRACKET", "BRACKET")
     order = {
         "order_id": order_id,
         "created_at": int(time.time()),
@@ -493,6 +554,8 @@ async def place_live_order(req: PlaceLiveOrderRequest):
         "order_type": otype,
         "limit_price": round(req.limit_price, 2),
         "stop_limit_price": round(req.stop_limit_price, 2) if (is_stop_lim_order and req.stop_limit_price) else None,
+        "bracket_stop_price": round(req.bracket_stop_price, 2) if (is_bracket_order and req.bracket_stop_price) else None,
+        "bracket_take_profit_price": round(req.bracket_take_profit_price, 2) if (is_bracket_order and req.bracket_take_profit_price) else None,
         "trail_pct": req.trail_pct,
         "max_stop_slippage_pct": req.max_stop_slippage_pct,
         "confirmation_bars": req.confirmation_bars,
@@ -634,6 +697,29 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
             execution_zone = "ZONE_1_STANDARD_TRAIL"
             action = "ROUTE_TRAILING_STOP"
             vol_pres = 100.0
+    elif otype in ("SMART_BRACKET", "BRACKET"):
+        is_short = req.side.upper() == "SELL"
+        br_sl = req.bracket_stop_price or round(req.limit_price * (1.04 if is_short else 0.96), 2)
+        br_tp = req.bracket_take_profit_price or round(req.limit_price * (0.91 if is_short else 1.09), 2)
+        planned_rr = round(abs(br_tp - req.limit_price) / max(0.01, abs(req.limit_price - br_sl)), 2)
+        is_dangerous = is_tail_precision_dangerous(metrics=metrics, rules=rules, preset=req.preset, protection_enabled=True)
+        order_telemetry = {
+            "entry_limit": req.limit_price,
+            "bracket_stop_price": br_sl,
+            "bracket_take_profit_price": br_tp,
+            "planned_rr": planned_rr,
+            "outside_rth": req.outside_rth,
+        }
+        if not is_dangerous:
+            execution_zone = "ZONE_1_CLEAN_BRACKET"
+            action = "ARM_SMART_BRACKET_OCO"
+            vol_pres = 100.0
+            custom_flags = [f"Smart Bracket OCO armed (Entry ${req.limit_price:.2f} / SL ${br_sl:.2f} / TP ${br_tp:.2f} · {planned_rr}:1 R:R)"]
+        else:
+            execution_zone = "ZONE_3_FULL_LIFECYCLE_ALPHA"
+            action = "STAGE_BRACKET_ENTRY_AND_ARM_OCO"
+            vol_pres = 96.5
+            custom_flags = [f"Toxic entry flow ({metrics.total_toxicity_score}/100) — deferring Leg 1 entry via Trailing Floor before arming OCO"]
     else:
         is_dangerous = is_tail_precision_dangerous(
             metrics=metrics,
@@ -789,6 +875,40 @@ async def update_portfolio(portfolio: PortfolioState):
     return {"portfolio": USER_PORTFOLIO.model_dump()}
 
 
+@app.post("/api/v1/portfolio/sync-prices", tags=["6. Portfolio & Investor Profile"])
+async def sync_portfolio_live_prices():
+    """Syncs live price for every holding in USER_PORTFOLIO from real market feeds and persists to SQLite."""
+    global USER_PORTFOLIO
+    if not USER_PORTFOLIO.holdings:
+        return {"synced_count": 0, "updated_symbols": [], "portfolio": USER_PORTFOLIO.model_dump()}
+
+    async def _fetch_last(sym: str) -> tuple[str, Optional[float]]:
+        try:
+            b = await fetch_real_market_data(symbol=sym, timeframe="1d")
+            px = float(b["quote"]["last_price"])
+            return sym, round(px, 2) if px > 0 else None
+        except Exception:
+            return sym, None
+
+    results = await asyncio.gather(*[_fetch_last(h.symbol) for h in USER_PORTFOLIO.holdings])
+    price_map = {sym: px for sym, px in results if px is not None}
+    updated: List[Dict[str, Any]] = []
+    for h in USER_PORTFOLIO.holdings:
+        if h.symbol in price_map:
+            old_px = h.price
+            new_px = price_map[h.symbol]
+            h.price = new_px
+            updated.append({"symbol": h.symbol, "old_price": old_px, "new_price": new_px})
+
+    save_user_portfolio_json(USER_PORTFOLIO.model_dump())
+    return {
+        "synced_count": len(updated),
+        "updated_symbols": updated,
+        "synced_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "portfolio": USER_PORTFOLIO.model_dump(),
+    }
+
+
 @app.post("/api/v1/portfolio/impact", tags=["6. Cartera & Perfil del Inversor"])
 async def compute_pre_trade_portfolio_impact(req: PreTradeImpactRequest):
     if req.portfolio is None:
@@ -905,6 +1025,23 @@ async def api_export_benchmark_csv():
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=meridian-real-benchmark.csv"},
     )
+
+
+@app.post("/api/v1/benchmark/run-suite", tags=["8. Multi-Order Empirical Suite Benchmark (v7.0)"])
+async def api_run_suite_benchmark(req: BenchmarkRunRequest = BenchmarkRunRequest()):
+    try:
+        summary = await run_multi_order_suite_benchmark(notional_per_order_usd=req.notional_per_order_usd)
+        return {"status": "completed", "summary": summary}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Multi-order suite benchmark error: {exc}")
+
+
+@app.get("/api/v1/benchmark/suite-latest", tags=["8. Multi-Order Empirical Suite Benchmark (v7.0)"])
+async def api_latest_suite_benchmark():
+    latest = get_latest_suite_benchmark()
+    if not latest:
+        return {"has_data": False, "summary": None}
+    return {"has_data": True, **latest}
 
 
 class ForwardSeedRequest(BaseModel):

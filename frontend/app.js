@@ -1,4 +1,4 @@
-// Global State · Meridian v6.0 (Multi-Order-Type Smart Execution Suite + Live Lab Alpaca)
+// Global State · Meridian v7.0 (6-Order Smart Execution Suite + Order-Specific Microstructure + Empirical Lab)
 const state = {
   symbol: "ASML",
   timeframe: "5m",
@@ -7,6 +7,9 @@ const state = {
   orderType: "SMART_LIMIT",
   unitMode: "SHARES", // "SHARES" | "USD"
   stopLimitPrice: 0,
+  bracketStopPrice: 0,
+  bracketTakeProfitPrice: 0,
+  outsideRth: false,
   trailPct: 3.5,
   maxStopSlippagePct: 2.0,
   confirmationBars: 2,
@@ -15,6 +18,20 @@ const state = {
   protectionMode: "ADAPTIVE_AUTO",
   preset: "AUTO_SIGMA",
   portfolioTightening: 1.0,
+  orderRules: {
+    sl_min_wick_absorption: 0.40,
+    sl_max_sweep_rvol: 1.25,
+    sl_min_breakdown_rvol: 2.2,
+    slim_gap_recovery_pct: 4.0,
+    slim_rebound_trail_pct: 1.6,
+    tp_min_breakout_rvol: 1.35,
+    tp_min_clv: 0.35,
+    tp_max_rejection_wick: 0.42,
+    tp_ratchet_atr_mult: 1.75,
+    ts_compress_factor: 0.58,
+    ts_min_wick_cushion: 0.36,
+    ts_vol_regime_trigger: 1.35,
+  },
   enabledMetrics: {
     velocity: true,
     rvol: true,
@@ -144,10 +161,149 @@ const ORDER_TYPE_CONFIG = {
       { mode: "STAGED_EXIT", label: "Staged 50/50 Trail", title: "Combines toxic compression with wick-absorption noise filter" },
     ],
   },
+  BRACKET: {
+    smartCode: "SMART_BRACKET",
+    stdCode: "BRACKET",
+    shortLabel: "Smart Bracket (OCO)",
+    stdLabel: "Standard Bracket",
+    priceLabel: "ENTRY LIMIT",
+    chartHint: "Click chart to set Entry Limit",
+    shieldTitle: "3-Leg Bracket OCO Shield",
+    popoverTitle: "Smart Bracket (OCO) Calibration",
+    popoverSub: "Coordinated Entry Shield + Anti-Stop-Hunt OCO Stop-Loss + Momentum-Ride Take-Profit",
+    actionLabelBuy: "On full 3-leg lifecycle:",
+    actionLabelSell: "On short 3-leg lifecycle:",
+    defaultSide: "BUY",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (Full 3-Leg OCO Shield)", full: true, title: "Protects Entry via Trailing Floor, Stop-Loss via Anti-Stop-Hunt Shield, and Take-Profit via Profit-Floor Ratchet" },
+      { mode: "CONFIRMATION_SHIELD", label: "Stop-Hunt Shield Priority", title: "Prioritizes anti-stop-hunt confirmation shield on the protective OCO stop leg" },
+      { mode: "PROFIT_RATCHET", label: "Profit-Ratchet Priority", title: "Extends winners above the Take-Profit leg with a 100% Hard Profit Floor" },
+    ],
+  },
 };
+
+const ORDER_SPECIFIC_SLIDERS = {
+  STOP_LOSS: {
+    summary: "Calibrate Stop-Loss Metrics (Anti-Stop-Hunt)",
+    intro: "Stop-Loss protection relies on defense wick absorption, volume conviction (RVOL), and close reclaim — not Limit drop velocity.",
+    sliders: [
+      { key: "sl_min_wick_absorption", label: "Min Defense Wick", min: 0.15, max: 0.70, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`, desc: "Lower wick buyer absorption ratio required to flag a stop-hunt sweep." },
+      { key: "sl_max_sweep_rvol", label: "Max Thin Sweep RVOL", min: 0.70, max: 2.20, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "Stop-hunts occur on thin or average volume; heavier volume signals distribution." },
+      { key: "sl_min_breakdown_rvol", label: "Immediate Crash RVOL", min: 1.50, max: 4.00, step: 0.10, fmt: (v) => `${Number(v).toFixed(1)}x`, desc: "Institutional capitulation threshold that bypasses shield and exits 100% immediately." },
+    ],
+  },
+  STOP_LIMIT: {
+    summary: "Calibrate Stop-Limit Metrics (Gap-Through)",
+    intro: "Stop-Limit protection evaluates overnight gap severity past your Limit Floor and stages liquidity recovery on bounces.",
+    sliders: [
+      { key: "slim_gap_recovery_pct", label: "Severe Gap-Through (%)", min: 1.5, max: 10.0, step: 0.5, fmt: (v) => `${Number(v).toFixed(1)}%`, desc: "Gap past Limit Floor that activates immediate 40/60 staged liquidity rescue." },
+      { key: "slim_rebound_trail_pct", label: "Rebound Exit Trail (%)", min: 0.8, max: 4.0, step: 0.2, fmt: (v) => `${Number(v).toFixed(1)}%`, desc: "Causal trailing ceiling used to exit the remaining 60% on dead-cat bounces." },
+    ],
+  },
+  TAKE_PROFIT: {
+    summary: "Calibrate Take-Profit Metrics (Breakout Ride)",
+    intro: "Take-Profit extension is gated by institutional breakout volume (RVOL), Close Location Value (CLV), and climax wick rejection.",
+    sliders: [
+      { key: "tp_min_breakout_rvol", label: "Min Breakout RVOL", min: 0.90, max: 2.80, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "Volume expansion required to hold past target instead of locking 100% immediately." },
+      { key: "tp_min_clv", label: "Min Closing Strength (CLV)", min: 0.0, max: 0.85, step: 0.05, fmt: (v) => `+${Number(v).toFixed(2)}`, desc: "Close Location Value (+1 = closed at bar high; confirms institutional sponsorship)." },
+      { key: "tp_max_rejection_wick", label: "Climax Rejection Wick Cap", min: 0.20, max: 0.70, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%`, desc: "Upper rejection wick above this cap signals exhaustion and forces immediate profit lock." },
+      { key: "tp_ratchet_atr_mult", label: "Profit Ratchet Cushion (ATR)", min: 1.00, max: 3.00, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "ATR multiple giving trending breakouts breathing room above your 100% Hard Profit Floor." },
+    ],
+  },
+  TRAILING_STOP: {
+    summary: "Calibrate Trailing Stop Metrics (Regime-Adaptive)",
+    intro: "Trailing Stop dynamically compresses during volatility regime shifts (ATR5/ATR20) while absorbing low-volume noise wicks.",
+    sliders: [
+      { key: "ts_compress_factor", label: "Toxic Compression Ratio", min: 0.35, max: 0.85, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%`, desc: "Multiplier applied to trail distance when high-RVOL institutional selling appears." },
+      { key: "ts_min_wick_cushion", label: "Min Noise-Wick Cushion", min: 0.20, max: 0.60, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%`, desc: "Defense wick ratio needed to absorb a thin flash spike without stopping out." },
+      { key: "ts_vol_regime_trigger", label: "Vol Regime Shift (ATR5/20)", min: 1.10, max: 2.20, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "Short-vs-long ATR ratio signaling structural regime expansion and trail tightening." },
+    ],
+  },
+  BRACKET: {
+    summary: "Calibrate 3-Leg Bracket OCO Guardrails",
+    intro: "Fine-tune the coordinated Stop-Loss Anti-Stop-Hunt leg and Take-Profit Momentum-Ride leg across the full trade lifecycle.",
+    sliders: [
+      { key: "sl_min_wick_absorption", label: "Stop Leg · Min Defense Wick", min: 0.15, max: 0.70, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`, desc: "Wick absorption ratio protecting the OCO Stop-Loss leg from liquidity sweeps." },
+      { key: "sl_min_breakdown_rvol", label: "Stop Leg · Crash RVOL", min: 1.50, max: 4.00, step: 0.10, fmt: (v) => `${Number(v).toFixed(1)}x`, desc: "Volume threshold forcing immediate protective exit on the OCO Stop-Loss leg." },
+      { key: "tp_min_breakout_rvol", label: "TP Leg · Breakout RVOL", min: 0.90, max: 2.80, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "Breakout volume needed to ratchet gains above the OCO Take-Profit target." },
+      { key: "tp_ratchet_atr_mult", label: "TP Leg · Ratchet ATR Mult", min: 1.00, max: 3.00, step: 0.05, fmt: (v) => `${Number(v).toFixed(2)}x`, desc: "Trailing room above the Hard Profit Floor once the Take-Profit leg triggers." },
+    ],
+  },
+};
+
+function renderOrderSpecificSliders(fam) {
+  const customWrap = document.getElementById("customSliders");
+  const osWrap = document.getElementById("orderSpecificSliders");
+  const titleEl = document.getElementById("ticketMetricsSummaryTitle");
+  const cfg = ORDER_SPECIFIC_SLIDERS[fam];
+  if (!customWrap || !osWrap) return;
+
+  if (!cfg) {
+    osWrap.classList.add("hidden");
+    customWrap.classList.remove("hidden");
+    if (titleEl) titleEl.textContent = "Customize 5 Metrics (Probability Gradient)";
+    return;
+  }
+
+  customWrap.classList.add("hidden");
+  osWrap.classList.remove("hidden");
+  if (titleEl) titleEl.textContent = cfg.summary;
+
+  osWrap.innerHTML = `
+    <div class="os-slider-intro">${cfg.intro}</div>
+    ${cfg.sliders
+      .map((s) => {
+        const curVal = state.orderRules[s.key] ?? s.min;
+        return `
+        <div class="sl-item">
+          <div class="sl-head">
+            <span>${s.label}</span>
+            <strong id="lblOs_${s.key}">${s.fmt(curVal)}</strong>
+          </div>
+          <input type="range" class="atelier-range os-metric-range" data-okey="${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${curVal}" />
+          <span class="os-slider-desc">${s.desc}</span>
+        </div>`;
+      })
+      .join("")}`;
+
+  osWrap.querySelectorAll(".os-metric-range").forEach((inp) => {
+    const okey = inp.dataset.okey;
+    const spec = cfg.sliders.find((x) => x.key === okey);
+    inp.addEventListener("input", () => {
+      const val = parseFloat(inp.value);
+      state.orderRules[okey] = val;
+      const lbl = document.getElementById(`lblOs_${okey}`);
+      if (lbl && spec) lbl.textContent = spec.fmt(val);
+      state.preset = "CUSTOM";
+      syncPresetButtons();
+    });
+    inp.addEventListener("change", () => loadMarketAndSimulate(false));
+  });
+}
+
+function updateBracketRrPill() {
+  const pill = document.getElementById("bracketRrPill");
+  if (!pill) return;
+  const ent = parseFloat(document.getElementById("inputLimitPrice")?.value || "0");
+  const sl = parseFloat(document.getElementById("inputBracketStop")?.value || "0");
+  const tp = parseFloat(document.getElementById("inputBracketTp")?.value || "0");
+  if (!(ent > 0 && sl > 0 && tp > 0)) {
+    pill.textContent = "Planned R:R --";
+    return;
+  }
+  const isShort = state.side === "SELL";
+  const risk = isShort ? sl - ent : ent - sl;
+  const reward = isShort ? ent - tp : tp - ent;
+  if (risk > 0 && reward > 0) {
+    pill.textContent = `Planned R:R ${(reward / risk).toFixed(1)}:1 · Floor -${state.maxStopSlippagePct.toFixed(1)}%`;
+  } else {
+    pill.textContent = "Adjust SL / TP around Entry";
+  }
+}
 
 function getOrderFamily(otype) {
   const t = (otype || "SMART_LIMIT").toUpperCase();
+  if (t.includes("BRACKET")) return "BRACKET";
   if (t.includes("STOP_LIMIT")) return "STOP_LIMIT";
   if (t.includes("STOP_LOSS")) return "STOP_LOSS";
   if (t.includes("TAKE_PROFIT")) return "TAKE_PROFIT";
@@ -250,8 +406,19 @@ function applyHistoricalCaseSelection(c) {
     const trEl = document.getElementById("inputTrailPct");
     if (trEl) trEl.value = state.trailPct.toFixed(1);
   }
+  if (c.suggested_bracket_stop_price) {
+    state.bracketStopPrice = Number(c.suggested_bracket_stop_price);
+    const bsEl = document.getElementById("inputBracketStop");
+    if (bsEl) bsEl.value = state.bracketStopPrice.toFixed(2);
+  }
+  if (c.suggested_bracket_take_profit_price) {
+    state.bracketTakeProfitPrice = Number(c.suggested_bracket_take_profit_price);
+    const btEl = document.getElementById("inputBracketTp");
+    if (btEl) btEl.value = state.bracketTakeProfitPrice.toFixed(2);
+  }
   applySideUIOnly(state.side);
   applyOrderTypeUI(state.orderType, false);
+  updateBracketRrPill();
   syncPresetButtons();
   markRibbonActive(null, c.id);
 }
@@ -268,7 +435,7 @@ function applySideUIOnly(side) {
   if (cta) {
     const fam = getOrderFamily(state.orderType);
     const verb = isBuy ? "Buy" : "Sell";
-    const suffix = fam === "STOP_LOSS" ? "Stop-Loss" : fam === "STOP_LIMIT" ? "Stop-Limit" : fam === "TAKE_PROFIT" ? "Take-Profit" : fam === "TRAILING_STOP" ? "Trailing Stop" : "Order";
+    const suffix = fam === "BRACKET" ? "Bracket" : fam === "STOP_LOSS" ? "Stop-Loss" : fam === "STOP_LIMIT" ? "Stop-Limit" : fam === "TAKE_PROFIT" ? "Take-Profit" : fam === "TRAILING_STOP" ? "Trailing Stop" : "Order";
     cta.textContent = `${verb} ${suffix}`;
     cta.classList.toggle("sell-btn", !isBuy);
   }
@@ -309,13 +476,18 @@ function applyOrderTypeUI(newType, autoSuggestDefaults = false) {
   const fTr = document.getElementById("fieldTrailPct");
   const fSlip = document.getElementById("fieldStopSlippage");
   const fConf = document.getElementById("fieldConfirmBars");
-  const needsExtra = fam === "STOP_LOSS" || fam === "STOP_LIMIT" || fam === "TRAILING_STOP";
+  const brWrap = document.getElementById("bracketParamWrap");
+  const needsExtra = fam === "STOP_LOSS" || fam === "STOP_LIMIT" || fam === "TRAILING_STOP" || fam === "BRACKET";
   if (extraRow) extraRow.classList.toggle("hidden", !needsExtra);
+  if (brWrap) brWrap.classList.toggle("hidden", fam !== "BRACKET");
   if (fSl) fSl.classList.toggle("hidden", fam !== "STOP_LIMIT");
   if (fTr) fTr.classList.toggle("hidden", fam !== "TRAILING_STOP");
   if (fSlip) fSlip.classList.toggle("hidden", !needsExtra);
-  if (fConf) fConf.classList.toggle("hidden", fam !== "STOP_LOSS");
+  if (fConf) fConf.classList.toggle("hidden", fam !== "STOP_LOSS" && fam !== "BRACKET");
   setTxt("lblStopSlippage", fam === "STOP_LIMIT" ? "COLLAR SLIPPAGE (%)" : fam === "TRAILING_STOP" ? "NOISE CAP (%)" : "SAFETY FLOOR (%)");
+
+  // Switch calibration sliders to match this order type's validated microstructure metrics
+  renderOrderSpecificSliders(fam);
 
   // Rebuild strategy buttons inside #modeSeg for this order family
   const modeSeg = document.getElementById("modeSeg");
@@ -362,11 +534,21 @@ function applyOrderTypeUI(newType, autoSuggestDefaults = false) {
         state.stopLimitPrice = Number(slPx.toFixed(2));
         const slEl = document.getElementById("inputStopLimitPrice");
         if (slEl) slEl.value = state.stopLimitPrice.toFixed(2);
+      } else if (fam === "BRACKET") {
+        const bSl = sugPx * (isSell ? 1.035 : 0.965);
+        const bTp = sugPx * (isSell ? 0.91 : 1.09);
+        state.bracketStopPrice = Number(bSl.toFixed(2));
+        state.bracketTakeProfitPrice = Number(bTp.toFixed(2));
+        const bsEl = document.getElementById("inputBracketStop");
+        const btEl = document.getElementById("inputBracketTp");
+        if (bsEl) bsEl.value = state.bracketStopPrice.toFixed(2);
+        if (btEl) btEl.value = state.bracketTakeProfitPrice.toFixed(2);
       }
     }
   } else {
     applySideUIOnly(state.side);
   }
+  updateBracketRrPill();
 
   const lbl = document.getElementById("shieldCompactModeLbl");
   if (lbl) lbl.textContent = smart ? getModeDisplayLabel(state.protectionMode) : `Protection disabled (${cfg.stdLabel})`;
@@ -638,6 +820,7 @@ function activateSubtab(viewId) {
     loadAlpacaStatus();
     loadShadowOrders();
     loadForwardTestStatus();
+    loadLatestSuiteBenchmark();
     loadLatestBenchmark();
   }
 }
@@ -1098,6 +1281,22 @@ function bindEvents() {
       loadMarketAndSimulate(false);
     });
   }
+  const inpBrSl = document.getElementById("inputBracketStop");
+  if (inpBrSl) {
+    inpBrSl.addEventListener("input", () => {
+      state.bracketStopPrice = parseFloat(inpBrSl.value || "0");
+      updateBracketRrPill();
+    });
+    inpBrSl.addEventListener("change", () => loadMarketAndSimulate(false));
+  }
+  const inpBrTp = document.getElementById("inputBracketTp");
+  if (inpBrTp) {
+    inpBrTp.addEventListener("input", () => {
+      state.bracketTakeProfitPrice = parseFloat(inpBrTp.value || "0");
+      updateBracketRrPill();
+    });
+    inpBrTp.addEventListener("change", () => loadMarketAndSimulate(false));
+  }
 
   document.getElementById("inputQty").addEventListener("input", () => {
     updateEstTotal();
@@ -1106,11 +1305,19 @@ function bindEvents() {
   });
   document.getElementById("inputLimitPrice").addEventListener("input", () => {
     updateEstTotal();
+    updateBracketRrPill();
     updateLiveDynamicPortfolioCharts();
     scheduleImpactRefresh();
   });
   document.getElementById("inputLimitPrice").addEventListener("change", () => loadMarketAndSimulate(false));
   document.getElementById("selectTif").addEventListener("change", () => loadMarketAndSimulate(false));
+  const selRth = document.getElementById("selectRth");
+  if (selRth) {
+    selRth.addEventListener("change", (e) => {
+      state.outsideRth = e.target.value === "Yes";
+      loadMarketAndSimulate(false);
+    });
+  }
 
   // Botón 1 clic para aplicar el Precio Límite Óptimo sugerido por Monte Carlo
   document.getElementById("btnApplyOptimalPrice").addEventListener("click", () => {
@@ -1264,6 +1471,11 @@ function syncSlidersFromRules(r) {
   }
   document.getElementById("slTox").value = r.toxicity_threshold;
   document.getElementById("lblTox").textContent = `${Math.round(r.toxicity_threshold)}/100`;
+  Object.keys(state.orderRules).forEach((k) => {
+    if (r[k] !== undefined && r[k] !== null) state.orderRules[k] = Number(r[k]);
+  });
+  const fam = getOrderFamily(state.orderType);
+  if (ORDER_SPECIFIC_SLIDERS[fam]) renderOrderSpecificSliders(fam);
 }
 
 function applyPresetToSliders(preset) {
@@ -1327,6 +1539,7 @@ function getRulesPayload() {
     enable_divergence: state.enabledMetrics.divergence,
     enable_gap_guard: state.enabledMetrics.gap,
     enable_earnings_guard: state.enabledMetrics.earnings,
+    ...state.orderRules,
   };
 }
 
@@ -1339,8 +1552,14 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
   const limitVal = useSuggestedPrice ? 0 : parseFloat(document.getElementById("inputLimitPrice").value || "0");
   const qtyVal = getEffectiveShares();
   const slInputVal = parseFloat(document.getElementById("inputStopLimitPrice")?.value || "0");
-  const isStopLim = getOrderFamily(state.orderType) === "STOP_LIMIT";
+  const famNow = getOrderFamily(state.orderType);
+  const isStopLim = famNow === "STOP_LIMIT";
+  const isBracket = famNow === "BRACKET";
   const effectiveStopLimit = (!isStopLim || useSuggestedPrice) ? null : (slInputVal > 0 ? slInputVal : null);
+  const brSlVal = parseFloat(document.getElementById("inputBracketStop")?.value || "0");
+  const brTpVal = parseFloat(document.getElementById("inputBracketTp")?.value || "0");
+  const effectiveBrSl = (!isBracket || useSuggestedPrice) ? null : (brSlVal > 0 ? brSlVal : null);
+  const effectiveBrTp = (!isBracket || useSuggestedPrice) ? null : (brTpVal > 0 ? brTpVal : null);
   const trailVal = parseFloat(document.getElementById("inputTrailPct")?.value || String(state.trailPct || 3.5));
   const slipVal = parseFloat(document.getElementById("inputStopSlippage")?.value || String(state.maxStopSlippagePct || 2.0));
   const confBars = parseInt(document.getElementById("selectConfirmBars")?.value || String(state.confirmationBars || 2), 10);
@@ -1356,12 +1575,15 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
         order_type: state.orderType,
         limit_price: limitVal,
         stop_limit_price: effectiveStopLimit,
+        bracket_stop_price: effectiveBrSl,
+        bracket_take_profit_price: effectiveBrTp,
         trail_pct: trailVal,
         max_stop_slippage_pct: slipVal,
         confirmation_bars: confBars,
         quantity: qtyVal,
         side: state.side,
         time_in_force: document.getElementById("selectTif").value || "Day",
+        outside_rth: state.outsideRth,
         protection_enabled: state.protectionEnabled,
         protection_mode: state.protectionMode,
         preset: state.preset,
@@ -1389,6 +1611,35 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
       state.stopLimitPrice = Number(data.effective_stop_limit_price);
       const slEl = document.getElementById("inputStopLimitPrice");
       if (slEl) slEl.value = state.stopLimitPrice.toFixed(2);
+    }
+    if (data.effective_bracket_stop_price && (useSuggestedPrice || brSlVal <= 0)) {
+      state.bracketStopPrice = Number(data.effective_bracket_stop_price);
+      const bsEl = document.getElementById("inputBracketStop");
+      if (bsEl) bsEl.value = state.bracketStopPrice.toFixed(2);
+    }
+    if (data.effective_bracket_take_profit_price && (useSuggestedPrice || brTpVal <= 0)) {
+      state.bracketTakeProfitPrice = Number(data.effective_bracket_take_profit_price);
+      const btEl = document.getElementById("inputBracketTp");
+      if (btEl) btEl.value = state.bracketTakeProfitPrice.toFixed(2);
+    }
+    updateBracketRrPill();
+
+    // Show Outside-RTH / Macro Catalyst liquidity guard note when active
+    const rthNote = document.getElementById("rthSessionNote");
+    if (rthNote) {
+      const notes = [];
+      if (state.outsideRth && data.session_regime) {
+        notes.push(`<strong>Extended Hours Guard:</strong> ${data.session_regime.label} (spread ${data.session_regime.spread_multiplier}x, tighter sweep prior).`);
+      }
+      if (data.macro_catalyst && data.macro_catalyst.active) {
+        notes.push(`<strong>Macro Catalyst:</strong> ${data.macro_catalyst.label}.`);
+      }
+      if (notes.length) {
+        rthNote.innerHTML = notes.join("<br>");
+        rthNote.classList.remove("hidden");
+      } else {
+        rthNote.classList.add("hidden");
+      }
     }
     if (data.simulation && data.simulation.applied_rules && state.preset === "AUTO_SIGMA") {
       syncSlidersFromRules(data.simulation.applied_rules);
@@ -1567,6 +1818,7 @@ function renderAll(data) {
   // 2. Chart Markers
   const fam = getOrderFamily(data.order_type || state.orderType);
   const blindTag =
+    fam === "BRACKET" ? `Blind Bracket $${sim.standard_order.fill_price}` :
     fam === "STOP_LOSS" ? `Blind Stop $${sim.standard_order.fill_price}` :
     fam === "STOP_LIMIT" ? (sim.standard_order.stranded_unfilled ? `Blind Stranded` : `Blind Stop-Limit $${sim.standard_order.fill_price}`) :
     fam === "TAKE_PROFIT" ? `Blind TP $${sim.standard_order.fill_price}` :
@@ -1705,6 +1957,34 @@ function renderExecutionVerdictAndAudit(data) {
     }
   }
 
+  // Order-Specific 6-Metric Microstructure Profile (v7.0)
+  const profWrap = document.getElementById("eaMetricsProfileWrap");
+  const profGrid = document.getElementById("eaMetricsProfileGrid");
+  const profTitle = document.getElementById("eaMetricsProfileTitle");
+  const profileItems = Array.isArray(sim.order_metrics_profile) ? sim.order_metrics_profile : [];
+  if (profWrap && profGrid) {
+    if (profileItems.length > 0) {
+      profWrap.classList.remove("hidden");
+      if (profTitle) profTitle.textContent = `${formatOrderTypeName(otype).toUpperCase()} · SPECIALIZED MICROSTRUCTURE METRICS`;
+      profGrid.innerHTML = profileItems
+        .map(
+          (pm) => `
+          <div class="ea-prof-card">
+            <div class="ea-prof-top">
+              <span class="ea-prof-name">${pm.name}</span>
+              <span class="ea-prof-dot ${pm.status || "ok"}" title="${pm.status || "ok"}"></span>
+            </div>
+            <strong class="ea-prof-val">${pm.value}</strong>
+            <span class="ea-prof-th">${pm.threshold}</span>
+            <span class="ea-prof-rat">${pm.rationale || ""}</span>
+          </div>`
+        )
+        .join("");
+    } else {
+      profWrap.classList.add("hidden");
+    }
+  }
+
   // Telemetry Grid
   const telGrid = document.getElementById("eaTelemetryGrid");
   if (telGrid) {
@@ -1789,8 +2069,12 @@ async function placeLiveOrder() {
   const qty = getEffectiveShares();
   if (limitPrice <= 0) return;
 
-  const isStopLim = getOrderFamily(state.orderType) === "STOP_LIMIT";
+  const famOrd = getOrderFamily(state.orderType);
+  const isStopLim = famOrd === "STOP_LIMIT";
+  const isBrOrd = famOrd === "BRACKET";
   const slPxVal = isStopLim ? parseFloat(document.getElementById("inputStopLimitPrice")?.value || "0") : 0;
+  const brSlPx = isBrOrd ? parseFloat(document.getElementById("inputBracketStop")?.value || "0") : 0;
+  const brTpPx = isBrOrd ? parseFloat(document.getElementById("inputBracketTp")?.value || "0") : 0;
   const trailVal = parseFloat(document.getElementById("inputTrailPct")?.value || String(state.trailPct || 3.5));
   const slipVal = parseFloat(document.getElementById("inputStopSlippage")?.value || String(state.maxStopSlippagePct || 2.0));
   const confBars = parseInt(document.getElementById("selectConfirmBars")?.value || String(state.confirmationBars || 2), 10);
@@ -1805,6 +2089,8 @@ async function placeLiveOrder() {
       order_type: state.orderType,
       limit_price: limitPrice,
       stop_limit_price: (isStopLim && slPxVal > 0) ? slPxVal : null,
+      bracket_stop_price: (isBrOrd && brSlPx > 0) ? brSlPx : null,
+      bracket_take_profit_price: (isBrOrd && brTpPx > 0) ? brTpPx : null,
       trail_pct: trailVal,
       max_stop_slippage_pct: slipVal,
       confirmation_bars: confBars,
@@ -1849,7 +2135,9 @@ function renderOrdersTable(orders) {
         ${orders
           .map((o) => {
             const ot = String(o.order_type || "").toUpperCase();
-            const extraParam = (ot.includes("STOP_LIMIT") && o.stop_limit_price)
+            const extraParam = (ot.includes("BRACKET") && o.bracket_stop_price && o.bracket_take_profit_price)
+              ? `<br><small class="muted-sm">SL $${Number(o.bracket_stop_price).toFixed(2)} · TP $${Number(o.bracket_take_profit_price).toFixed(2)}</small>`
+              : (ot.includes("STOP_LIMIT") && o.stop_limit_price)
               ? `<br><small class="muted-sm">Limit Floor $${Number(o.stop_limit_price).toFixed(2)}</small>`
               : ot.includes("TRAILING")
               ? `<br><small class="muted-sm">Trail ${o.trail_pct || 3.5}%</small>`
@@ -1909,6 +2197,15 @@ async function runCopilot() {
       state.stopLimitPrice = Number(parsed.stop_limit_price);
       document.getElementById("inputStopLimitPrice").value = state.stopLimitPrice.toFixed(2);
     }
+    if (parsed.bracket_stop_price && document.getElementById("inputBracketStop")) {
+      state.bracketStopPrice = Number(parsed.bracket_stop_price);
+      document.getElementById("inputBracketStop").value = state.bracketStopPrice.toFixed(2);
+    }
+    if (parsed.bracket_take_profit_price && document.getElementById("inputBracketTp")) {
+      state.bracketTakeProfitPrice = Number(parsed.bracket_take_profit_price);
+      document.getElementById("inputBracketTp").value = state.bracketTakeProfitPrice.toFixed(2);
+    }
+    updateBracketRrPill();
     if (parsed.trail_pct && document.getElementById("inputTrailPct")) {
       state.trailPct = Number(parsed.trail_pct);
       document.getElementById("inputTrailPct").value = state.trailPct.toFixed(1);
@@ -2157,6 +2454,34 @@ function bindPortfolioEvents() {
     btnDarkApply.addEventListener("click", () => {
       applyAdvisorRecipe(true);
       activateSubtab("viewQuote");
+    });
+  }
+
+  // Meridian v7.0 · Live Mark-to-Market Portfolio Price Sync
+  const btnSyncPf = document.getElementById("btnSyncPortfolioPrices");
+  if (btnSyncPf) {
+    btnSyncPf.addEventListener("click", async () => {
+      btnSyncPf.disabled = true;
+      btnSyncPf.textContent = "Syncing Live...";
+      try {
+        const resp = await fetch("/api/v1/portfolio/sync-prices", { method: "POST" });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.portfolio) {
+            state.portfolio = data.portfolio;
+            await refreshPortfolioImpact();
+          }
+          btnSyncPf.textContent = `Synced (${data.synced_count || 0}) ✓`;
+          setTimeout(() => { btnSyncPf.textContent = "Sync Live Prices"; }, 2600);
+        } else {
+          btnSyncPf.textContent = "Sync Failed";
+          setTimeout(() => { btnSyncPf.textContent = "Sync Live Prices"; }, 2200);
+        }
+      } catch (e) {
+        btnSyncPf.textContent = "Sync Live Prices";
+      } finally {
+        btnSyncPf.disabled = false;
+      }
     });
   }
 }
@@ -3177,6 +3502,34 @@ function bindLiveLabEvents() {
   }
 
   const btnRunBmk = document.getElementById("btnRunBenchmark");
+  const btnRunSuite = document.getElementById("btnRunSuiteBenchmark");
+  if (btnRunSuite) {
+    btnRunSuite.addEventListener("click", async () => {
+      const msgEl = document.getElementById("suiteBenchmarkStatusMsg");
+      btnRunSuite.disabled = true;
+      btnRunSuite.textContent = "Running 6-Order Study...";
+      if (msgEl) msgEl.textContent = "Evaluating all 6 Smart Order types across 20 US equities (2 years real daily bars + QQQ, strictly forward-causal)...";
+      try {
+        const resp = await fetch("/api/v1/benchmark/run-suite", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notional_per_order_usd: 10000 }),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          renderSuiteBenchmark(data.summary);
+        } else if (msgEl) {
+          msgEl.textContent = "Error running 6-order empirical study.";
+        }
+      } catch (err) {
+        if (msgEl) msgEl.textContent = `Network error: ${err}`;
+      } finally {
+        btnRunSuite.disabled = false;
+        btnRunSuite.textContent = "Run 6-Order Study";
+      }
+    });
+  }
+
   if (btnRunBmk) {
     btnRunBmk.addEventListener("click", async () => {
       const msgEl = document.getElementById("benchmarkStatusMsg");
@@ -3437,6 +3790,91 @@ function renderForwardTestStatus(data) {
           </tbody>
         </table>`;
     }
+  }
+}
+
+async function loadLatestSuiteBenchmark() {
+  try {
+    const resp = await fetch("/api/v1/benchmark/suite-latest");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.has_data && data.summary) {
+      renderSuiteBenchmark(data.summary);
+    } else {
+      const msgEl = document.getElementById("suiteBenchmarkStatusMsg");
+      if (msgEl) msgEl.textContent = "No 6-order study cached yet. Click 'Run 6-Order Study' to run the 2-year multi-order empirical benchmark.";
+    }
+  } catch (e) {}
+}
+
+function renderSuiteBenchmark(s) {
+  if (!s || !Array.isArray(s.order_type_results)) return;
+  const wrap = document.getElementById("suiteBenchmarkWrap");
+  if (wrap) wrap.classList.remove("hidden");
+
+  const msgEl = document.getElementById("suiteBenchmarkStatusMsg");
+  if (msgEl) {
+    msgEl.textContent = `Run ${s.run_id} · Generated ${s.generated_at_utc} (${s.elapsed_seconds}s) · ${s.universe_size} US equities · ${s.total_orders_triggered.toLocaleString("en-US")} triggered orders ($${Number(s.notional_per_order_usd).toLocaleString("en-US")}/order).`;
+  }
+
+  const rows = s.order_type_results;
+  const totLift = Number(s.total_net_lift_usd || 0);
+  const elLift = document.getElementById("suiteTotalLift");
+  if (elLift) {
+    elLift.textContent = `${totLift >= 0 ? "+" : "-"}$${Math.abs(totLift).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+    elLift.className = totLift >= 0 ? "txt-green" : "txt-red";
+  }
+  const elCnt = document.getElementById("suiteOrdersCount");
+  if (elCnt) elCnt.textContent = `${s.total_orders_triggered.toLocaleString("en-US")} triggered across ${s.universe_size} US equities`;
+
+  const topRow = [...rows].sort((a, b) => b.avg_alpha_all_pct - a.avg_alpha_all_pct)[0];
+  if (topRow) {
+    const elTop = document.getElementById("suiteTopOrder");
+    if (elTop) elTop.textContent = topRow.order_label;
+    const elTopT = document.getElementById("suiteTopTstat");
+    if (elTopT) elTopT.textContent = `${topRow.avg_alpha_all_pct >= 0 ? "+" : ""}${topRow.avg_alpha_all_pct}% alpha · t = ${topRow.t_stat >= 0 ? "+" : ""}${topRow.t_stat}`;
+  }
+  const avgVol = rows.reduce((acc, r) => acc + Number(r.avg_vol_preserved_pct || 100), 0) / Math.max(1, rows.length);
+  const elVol = document.getElementById("suiteAvgVol");
+  if (elVol) elVol.textContent = `${avgVol.toFixed(1)}%`;
+
+  const sigCnt = rows.filter((r) => Number(r.t_stat) >= 2.0).length;
+  const elSig = document.getElementById("suiteSigCount");
+  if (elSig) elSig.textContent = `${sigCnt} / ${rows.length} types`;
+
+  const tblWrap = document.getElementById("suiteBenchmarkTableWrap");
+  if (tblWrap) {
+    tblWrap.innerHTML = `
+      <table class="orders-table">
+        <thead>
+          <tr>
+            <th>Order Type</th><th>Triggered</th><th>Interv.</th><th>All-Order Alpha</th><th>Interv. Alpha</th>
+            <th>t-stat</th><th>Win Rate</th><th>Net Lift ($)</th><th>Broker Vol.</th><th>Empirical Edge</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map((r) => {
+              const lift = Number(r.total_net_lift_usd || 0);
+              const tVal = Number(r.t_stat || 0);
+              const tCls = tVal >= 2.0 ? "pill-green" : tVal > 0 ? "pill-amber" : "pill-slate";
+              return `
+              <tr style="${tVal >= 2.0 ? "background:#edf7f0;" : ""}">
+                <td><strong>${r.order_label}</strong></td>
+                <td>${r.triggered_count}</td>
+                <td>${r.interventions_count} <small class="muted-sm">(${r.intervention_rate_pct}%)</small></td>
+                <td class="${r.avg_alpha_all_pct >= 0 ? "txt-green" : "txt-red"}"><strong>${r.avg_alpha_all_pct >= 0 ? "+" : ""}${r.avg_alpha_all_pct}%</strong></td>
+                <td class="${r.avg_alpha_intervened_pct >= 0 ? "txt-green" : "txt-red"}">${r.avg_alpha_intervened_pct >= 0 ? "+" : ""}${r.avg_alpha_intervened_pct}%</td>
+                <td><span class="pill ${tCls}">${tVal >= 0 ? "+" : ""}${tVal.toFixed(2)}</span></td>
+                <td>${r.intervention_win_rate_pct}%</td>
+                <td class="${lift >= 0 ? "txt-green" : "txt-red"}"><strong>${lift >= 0 ? "+" : "-"}$${Math.abs(Math.round(lift)).toLocaleString("en-US")}</strong></td>
+                <td><strong>${r.avg_vol_preserved_pct}%</strong> <small class="muted-sm">(Blind ${r.blind_vol_pct}%)</small></td>
+                <td><small class="muted-sm">${r.special_label}: <strong>${r.special_count}</strong></small></td>
+              </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>`;
   }
 }
 
