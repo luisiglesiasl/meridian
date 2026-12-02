@@ -31,6 +31,11 @@ from engine import (
     build_mifid_audit_receipt,
     is_tail_precision_dangerous,
     resolve_execution_zone,
+    compute_atr,
+)
+from smart_orders_engine import (
+    evaluate_stop_hunt_whipsaw_score,
+    evaluate_breakout_momentum_score,
 )
 from market_data import (
     REAL_CRASH_CASES,
@@ -58,6 +63,13 @@ from lab_db import (
     get_latest_benchmark_run,
     export_latest_benchmark_csv,
     export_shadow_orders_csv,
+    upsert_working_order,
+    delete_working_order,
+    list_working_orders,
+    save_user_portfolio_json,
+    load_user_portfolio_json,
+    upsert_compliance_receipt,
+    list_compliance_receipts,
 )
 from benchmark_engine import run_historical_benchmark
 from forward_tester import forward_autopilot, launch_daily_forward_session
@@ -73,13 +85,14 @@ async def app_lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Meridian · Context-Aware Smart Limit & Pre-Trade OMS API",
-    version="5.1.0",
+    title="Meridian · Context-Aware Smart Order Suite & Pre-Trade OMS API",
+    version="6.0.0",
     lifespan=app_lifespan,
     description=(
-        "Deterministic (<1 ms) B2B pre-trade adverse-selection sidecar for retail brokerages: "
-        "Tail-Precision 3-Zone Adaptive Engine (Zone 1 Direct Fill, Zone 2 Causal Trailing Floor, Zone 3 Metric-Gated 30/35/35 Tranches), "
-        "99.64% broker volume preserved, conditional Monte Carlo fill probability, pre-trade portfolio intelligence, and SHA-256 MiFID II audit receipts."
+        "Deterministic (<1 ms) B2B pre-trade execution sidecar for retail brokerages across the full resting order suite: "
+        "Smart Limit (3-Zone Adverse-Selection Shield), Smart Stop-Loss (Anti-Stop-Hunt + Hard Safety Floor), "
+        "Smart Stop-Limit (Gap-Through Liquidity Recovery), Smart Take-Profit (Profit-Floor Momentum Ratchet), "
+        "and Smart Trailing Stop (Regime-Adaptive Compression), backed by conditional Monte Carlo, portfolio intelligence, and SHA-256 MiFID II receipts."
     ),
 )
 
@@ -88,7 +101,14 @@ async def api_health():
     snap_ok = (Path(__file__).resolve().parent / "data" / "offline_market_snapshot.json").exists()
     return {
         "status": "ok",
-        "service": "Meridian v5.1",
+        "service": "Meridian v6.0",
+        "order_types_supported": [
+            "SMART_LIMIT",
+            "SMART_STOP_LOSS",
+            "SMART_STOP_LIMIT",
+            "SMART_TAKE_PROFIT",
+            "SMART_TRAILING_STOP",
+        ],
         "offline_resilience_ready": snap_ok,
     }
 
@@ -109,15 +129,26 @@ async def disable_static_cache(request, call_next):
     return response
 
 
-ACTIVE_ORDERS: List[Dict[str, Any]] = []
-USER_PORTFOLIO: PortfolioState = get_default_portfolio()
-AUDIT_RECEIPTS_LOG: List[Dict[str, Any]] = []
+def _hydrate_portfolio() -> PortfolioState:
+    saved = load_user_portfolio_json()
+    if saved:
+        try:
+            return PortfolioState(**saved)
+        except Exception:
+            pass
+    return get_default_portfolio()
+
+
+ACTIVE_ORDERS: List[Dict[str, Any]] = list_working_orders(limit=100)
+USER_PORTFOLIO: PortfolioState = _hydrate_portfolio()
+AUDIT_RECEIPTS_LOG: List[Dict[str, Any]] = list_compliance_receipts(limit=40)
 
 
 def _record_audit_receipt(receipt: Optional[Dict[str, Any]]) -> None:
     if not receipt:
         return
     rid = receipt.get("receipt_id")
+    upsert_compliance_receipt(receipt)
     if any(r.get("receipt_id") == rid for r in AUDIT_RECEIPTS_LOG):
         return
     AUDIT_RECEIPTS_LOG.insert(0, receipt)
@@ -125,11 +156,42 @@ def _record_audit_receipt(receipt: Optional[Dict[str, Any]]) -> None:
         del AUDIT_RECEIPTS_LOG[40:]
 
 
+VALID_ORDER_TYPES = {
+    "SMART_LIMIT", "LIMIT",
+    "SMART_STOP_LOSS", "STOP_LOSS",
+    "SMART_STOP_LIMIT", "STOP_LIMIT",
+    "SMART_TAKE_PROFIT", "TAKE_PROFIT",
+    "SMART_TRAILING_STOP", "TRAILING_STOP",
+}
+
+VALID_PROTECTION_MODES = {
+    "ADAPTIVE_AUTO",
+    "INVALIDATE",
+    "SMART_TRANCHES",
+    "TRAILING_FLOOR",
+    "WAIT_FOR_BOUNCE",
+    "REQUIRE_CONFIRMATION",
+    "CONFIRMATION_SHIELD",
+    "STAGED_EXIT",
+    "ADAPTIVE_COLLAR",
+    "STAGED_RECOVERY",
+    "PROFIT_RATCHET",
+    "SCALED_EXIT",
+    "WICK_FILTER",
+    "TOXIC_TIGHTEN",
+}
+
+
 class SimulationAPIRequest(BaseModel):
     symbol: str = "ASML"
     timeframe: str = "5m"
     case_id: Optional[str] = None
+    order_type: str = "SMART_LIMIT"
     limit_price: float = 0.0
+    stop_limit_price: Optional[float] = None
+    trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
+    max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
+    confirmation_bars: int = Field(default=2, ge=1, le=5)
     quantity: float = 10.0
     side: str = "BUY"
     time_in_force: str = "Day"
@@ -148,6 +210,10 @@ class PlaceLiveOrderRequest(BaseModel):
     quantity: float = 10.0
     order_type: str = "SMART_LIMIT"
     limit_price: float
+    stop_limit_price: Optional[float] = None
+    trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
+    max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
+    confirmation_bars: int = Field(default=2, ge=1, le=5)
     time_in_force: str = "Day"
     outside_rth: bool = False
     protection_enabled: bool = True
@@ -165,8 +231,12 @@ class CopilotAPIRequest(BaseModel):
 class BrokerLiveCheckRequest(BaseModel):
     broker_order_id: str = "IBKR-994812"
     symbol: str = "ASML"
+    order_type: str = "SMART_LIMIT"
     side: str = "BUY"
     limit_price: float = 1280.0
+    stop_limit_price: Optional[float] = None
+    trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
+    max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
     quantity: float = 10.0
     candle_interval_minutes: int = 5
     preset: str = "AUTO_SIGMA"
@@ -214,25 +284,63 @@ async def api_market_quote(
     tox_score = bundle["live_toxicity"]["total_toxicity_score"]
     for order in ACTIVE_ORDERS:
         if order["symbol"] == bundle["symbol"] and order["status"] in ("WORKING_MONITORING", "ARMED_SHIELD"):
+            otype = (order.get("order_type") or "SMART_LIMIT").upper()
+            side = (order.get("side") or "BUY").upper()
+            is_sell = side == "SELL"
             order["last_seen_price"] = last_price
             order["current_toxicity"] = tox_score
-            dist_pct = round(((last_price - order["limit_price"]) / order["limit_price"]) * 100.0, 2)
+
+            # Dynamic trailing stop high-water-mark tracking
+            if otype in ("SMART_TRAILING_STOP", "TRAILING_STOP"):
+                trail_pct = float(order.get("trail_pct", 3.5))
+                hwm = float(order.get("trailing_extreme") or last_price)
+                if is_sell and last_price > hwm:
+                    hwm = last_price
+                elif (not is_sell) and last_price < hwm:
+                    hwm = last_price
+                order["trailing_extreme"] = round(hwm, 2)
+                order["limit_price"] = round(hwm * (1.0 - trail_pct / 100.0 if is_sell else 1.0 + trail_pct / 100.0), 2)
+
+            trig_px = float(order["limit_price"])
+            dist_pct = round(((last_price - trig_px) / max(1e-6, trig_px)) * 100.0, 2)
             order["distance_pct"] = dist_pct
             threshold = order["rules"]["toxicity_threshold"]
-            touched = (last_price <= order["limit_price"]) if order["side"] == "BUY" else (last_price >= order["limit_price"])
+
+            is_stop_fam = otype in ("SMART_STOP_LOSS", "STOP_LOSS", "SMART_STOP_LIMIT", "STOP_LIMIT", "SMART_TRAILING_STOP", "TRAILING_STOP")
+            if is_stop_fam:
+                touched = (last_price <= trig_px) if is_sell else (last_price >= trig_px)
+            else:
+                touched = (last_price >= trig_px) if is_sell else (last_price <= trig_px)
+
             if touched:
-                if order["protection_enabled"] and tox_score >= threshold:
+                if otype in ("SMART_STOP_LOSS", "SMART_TRAILING_STOP") and order["protection_enabled"]:
+                    order["status"] = "ARMED_SHIELD"
+                    order["status_note"] = f"Stop-Hunt Shield active @ ${last_price:.2f} (Safety floor armed · Tox {tox_score})"
+                elif otype == "SMART_STOP_LIMIT" and order["protection_enabled"]:
+                    sl_px = float(order.get("stop_limit_price") or trig_px * (0.985 if is_sell else 1.015))
+                    gapped = (last_price < sl_px) if is_sell else (last_price > sl_px)
+                    order["status"] = "FILLED_LIVE"
+                    order["status_note"] = (
+                        f"Gap-Through Collar Rescue @ ${last_price:.2f} (beyond ${sl_px:.2f})"
+                        if gapped
+                        else f"Orderly Stop-Limit filled @ ${last_price:.2f}"
+                    )
+                elif otype == "SMART_TAKE_PROFIT" and order["protection_enabled"]:
+                    order["status"] = "ARMED_SHIELD"
+                    order["status_note"] = f"Profit Floor locked @ ${trig_px:.2f} · Momentum Ratchet live"
+                elif order["protection_enabled"] and tox_score >= threshold:
                     order["status"] = "BLOCKED_BY_SHIELD"
-                    order["status_note"] = f"Protegida en vivo @ ${last_price} ({order['protection_mode']} · Tox {tox_score})"
+                    order["status_note"] = f"Shielded live @ ${last_price:.2f} ({order['protection_mode']} · Tox {tox_score})"
                 else:
                     order["status"] = "FILLED_LIVE"
-                    order["status_note"] = f"Ejecutada en vivo @ ${last_price} (Flujo sano {tox_score}/100)"
+                    order["status_note"] = f"Executed live @ ${last_price:.2f} (Healthy flow {tox_score}/100)"
             elif order["protection_enabled"] and tox_score >= threshold:
                 order["status"] = "ARMED_SHIELD"
-                order["status_note"] = f"Escudo armado: toxicidad actual {tox_score}/100"
+                order["status_note"] = f"Shield armed · live toxicity {tox_score}/100 ({dist_pct:+.2f}% from trigger)"
             else:
                 order["status"] = "WORKING_MONITORING"
-                order["status_note"] = f"Vigilando precio (a {dist_pct}% del límite)"
+                order["status_note"] = f"Monitoring live ({dist_pct:+.2f}% from trigger · Tox {tox_score}/100)"
+            upsert_working_order(order)
 
     return {
         "symbol": bundle["symbol"],
@@ -263,15 +371,39 @@ async def run_simulation(req: SimulationAPIRequest):
         raise HTTPException(status_code=502, detail=f"Error obteniendo datos reales de {req.symbol}: {exc}")
 
     candles = bundle["candles"]
-    effective_limit = req.limit_price if req.limit_price > 0 else bundle["suggested_limit_price"]
+    safe_order_type = req.order_type.upper() if req.order_type.upper() in VALID_ORDER_TYPES else "SMART_LIMIT"
+    safe_side = "SELL" if req.side.upper() == "SELL" else "BUY"
+    spot_px = float(bundle["quote"]["last_price"])
+
+    if req.limit_price > 0:
+        effective_limit = req.limit_price
+    elif bundle["case_info"]:
+        effective_limit = float(bundle["suggested_limit_price"])
+    else:
+        # Context-aware default trigger price for live tickers based on order type & side
+        if safe_order_type in ("SMART_STOP_LOSS", "STOP_LOSS", "SMART_STOP_LIMIT", "STOP_LIMIT"):
+            effective_limit = round(spot_px * (0.975 if safe_side == "SELL" else 1.025), 2)
+        elif safe_order_type in ("SMART_TAKE_PROFIT", "TAKE_PROFIT"):
+            effective_limit = round(spot_px * (1.025 if safe_side == "SELL" else 0.975), 2)
+        elif safe_order_type in ("SMART_TRAILING_STOP", "TRAILING_STOP"):
+            effective_limit = round(spot_px * (1.0 - req.trail_pct / 100.0 if safe_side == "SELL" else 1.0 + req.trail_pct / 100.0), 2)
+        else:
+            effective_limit = float(bundle["suggested_limit_price"])
+
+    effective_stop_limit = req.stop_limit_price
+    if safe_order_type in ("SMART_STOP_LIMIT", "STOP_LIMIT") and (effective_stop_limit is None or effective_stop_limit <= 0):
+        if bundle["case_info"] and bundle["case_info"].get("suggested_stop_limit_price"):
+            effective_stop_limit = float(bundle["case_info"]["suggested_stop_limit_price"])
+        else:
+            effective_stop_limit = round(effective_limit * (0.985 if safe_side == "SELL" else 1.015), 2)
+
     earnings_active = (
         req.earnings_window_override
         if req.earnings_window_override is not None
         else bundle["earnings_window_active"]
     )
 
-    valid_modes = {"ADAPTIVE_AUTO", "INVALIDATE", "SMART_TRANCHES", "TRAILING_FLOOR", "WAIT_FOR_BOUNCE", "REQUIRE_CONFIRMATION"}
-    safe_mode = req.protection_mode if req.protection_mode in valid_modes else "ADAPTIVE_AUTO"
+    safe_mode = req.protection_mode if req.protection_mode in VALID_PROTECTION_MODES else "ADAPTIVE_AUTO"
     valid_presets = {"AUTO_SIGMA", "CONSERVATIVE", "MODERATE", "AGGRESSIVE", "CUSTOM"}
     safe_preset = req.preset if req.preset in valid_presets else "AUTO_SIGMA"
 
@@ -279,8 +411,13 @@ async def run_simulation(req: SimulationAPIRequest):
         symbol=bundle["symbol"],
         scenario_id=req.case_id or "live_market",
         candle_interval_minutes=bundle["interval_minutes"],
-        side="SELL" if req.side.upper() == "SELL" else "BUY",
+        side=safe_side,
+        order_type=safe_order_type,
         limit_price=effective_limit,
+        stop_limit_price=effective_stop_limit,
+        trail_pct=req.trail_pct,
+        max_stop_slippage_pct=req.max_stop_slippage_pct,
+        confirmation_bars=req.confirmation_bars,
         quantity=req.quantity,
         time_in_force=req.time_in_force,
         protection_enabled=req.protection_enabled,
@@ -309,11 +446,13 @@ async def run_simulation(req: SimulationAPIRequest):
     return {
         "symbol": bundle["symbol"],
         "timeframe": bundle["timeframe"],
+        "order_type": safe_order_type,
         "data_source": bundle["source"],
         "case_info": bundle["case_info"],
         "quote": bundle["quote"],
         "suggested_limit_price": bundle["suggested_limit_price"],
         "effective_limit_price": effective_limit,
+        "effective_stop_limit_price": effective_stop_limit,
         "asset_stats": bundle["asset_stats"],
         "earnings_window_active": earnings_active,
         "earnings_label": bundle["earnings_label"],
@@ -330,18 +469,33 @@ async def list_orders():
     return {"orders": ACTIVE_ORDERS}
 
 
-@app.post("/api/v1/orders", tags=["3. Órdenes Activas (Paper Live)"])
+@app.post("/api/v1/orders", tags=["3. Working Orders (Paper Live)"])
 async def place_live_order(req: PlaceLiveOrderRequest):
-    rules = get_preset_rules(req.preset, req.rules)
-    order_id = f"SHD-{str(uuid.uuid4())[:6].upper()}"
+    candles_for_cal = None
+    interval_for_cal = 5
+    if req.preset == "AUTO_SIGMA":
+        try:
+            bundle = await fetch_real_market_data(symbol=req.symbol.upper(), timeframe="5m")
+            candles_for_cal = bundle["candles"]
+            interval_for_cal = bundle["interval_minutes"]
+        except Exception:
+            pass
+    rules = get_preset_rules(req.preset, req.rules, candles=candles_for_cal, interval_minutes=interval_for_cal)
+    order_id = f"MRD-{str(uuid.uuid4())[:6].upper()}"
+    otype = req.order_type.upper() if req.order_type.upper() in VALID_ORDER_TYPES else "SMART_LIMIT"
+    is_stop_lim_order = otype in ("SMART_STOP_LIMIT", "STOP_LIMIT")
     order = {
         "order_id": order_id,
         "created_at": int(time.time()),
         "symbol": req.symbol.upper(),
         "side": req.side.upper(),
-        "quantity": req.quantity,
-        "order_type": req.order_type,
+        "quantity": round(req.quantity, 4),
+        "order_type": otype,
         "limit_price": round(req.limit_price, 2),
+        "stop_limit_price": round(req.stop_limit_price, 2) if (is_stop_lim_order and req.stop_limit_price) else None,
+        "trail_pct": req.trail_pct,
+        "max_stop_slippage_pct": req.max_stop_slippage_pct,
+        "confirmation_bars": req.confirmation_bars,
         "estimated_usd": round(req.limit_price * req.quantity, 2),
         "time_in_force": req.time_in_force,
         "outside_rth": req.outside_rth,
@@ -350,18 +504,20 @@ async def place_live_order(req: PlaceLiveOrderRequest):
         "preset": req.preset,
         "rules": rules.model_dump(),
         "status": "WORKING_MONITORING",
-        "status_note": "Synthetic order monitoring live market flow",
+        "status_note": f"{otype.replace('_', ' ').title()} monitoring live market flow",
         "current_toxicity": 0.0,
         "distance_pct": 0.0,
     }
     ACTIVE_ORDERS.insert(0, order)
+    upsert_working_order(order)
     return {"order": order, "orders": ACTIVE_ORDERS}
 
 
-@app.delete("/api/v1/orders/{order_id}", tags=["3. Órdenes Activas (Paper Live)"])
+@app.delete("/api/v1/orders/{order_id}", tags=["3. Working Orders (Paper Live)"])
 async def cancel_order(order_id: str):
     global ACTIVE_ORDERS
     ACTIVE_ORDERS = [o for o in ACTIVE_ORDERS if o["order_id"] != order_id]
+    delete_working_order(order_id)
     return {"orders": ACTIVE_ORDERS}
 
 
@@ -374,55 +530,138 @@ async def ai_order_copilot(req: CopilotAPIRequest):
     )
 
 
-@app.post("/api/v1/b2b/evaluate-order", tags=["5. Integración OMS Bróker (Producción)"])
+@app.post("/api/v1/b2b/evaluate-order", tags=["5. Broker OMS Sidecar (Production)"])
 async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
     if len(req.recent_candles) < 5:
-        raise HTTPException(status_code=400, detail="Se requieren al menos 5 velas recientes.")
+        raise HTTPException(status_code=400, detail="At least 5 recent candles are required.")
 
     eff_spread = req.spread_bps
     if eff_spread is None and req.bid and req.ask and req.ask > req.bid and req.bid > 0:
         mid = (req.ask + req.bid) / 2.0
         eff_spread = round(((req.ask - req.bid) / mid) * 10_000.0, 1)
 
+    otype = req.order_type.upper() if req.order_type.upper() in VALID_ORDER_TYPES else "SMART_LIMIT"
     rules = get_preset_rules(req.preset, RiskRules(), candles=req.recent_candles, interval_minutes=req.candle_interval_minutes)
+    last_idx = len(req.recent_candles) - 1
+    eval_side = ("BUY" if req.side.upper() == "SELL" else "SELL") if otype in ("SMART_STOP_LOSS", "STOP_LOSS", "SMART_STOP_LIMIT", "STOP_LIMIT", "SMART_TRAILING_STOP", "TRAILING_STOP") else req.side
     metrics = evaluate_toxicity_at_index(
         candles=req.recent_candles,
-        idx=len(req.recent_candles) - 1,
+        idx=last_idx,
         eval_price=req.limit_price,
         interval_minutes=req.candle_interval_minutes,
         rules=rules,
-        side=req.side,
+        side=eval_side,
         earnings_window_active=req.earnings_window_active,
         spread_bps=eff_spread,
         order_book_imbalance=req.order_book_imbalance,
     )
-    is_dangerous = is_tail_precision_dangerous(
-        metrics=metrics,
-        rules=rules,
-        preset=req.preset,
-        protection_enabled=True,
-    )
-    execution_zone = resolve_execution_zone(metrics=metrics, rules=rules, is_dangerous=is_dangerous)
-    if not is_dangerous:
-        action = "ROUTE_TO_EXCHANGE"
-        vol_pres = 100.0
-    elif req.protection_mode == "ADAPTIVE_AUTO":
-        if execution_zone == "ZONE_3_METRIC_TRANCHES":
-            action = "SMART_TRANCHES"
-            vol_pres = 95.5
+
+    order_telemetry: Dict[str, Any] = {}
+    custom_flags: Optional[List[str]] = None
+
+    if otype in ("SMART_STOP_LOSS", "STOP_LOSS"):
+        ws_score, ws_reasons, ws_sig = evaluate_stop_hunt_whipsaw_score(
+            req.recent_candles, last_idx, req.limit_price, req.side, req.candle_interval_minutes, rules, metrics, compute_atr
+        )
+        order_telemetry = {"whipsaw_score": ws_score, "defense_wick_ratio": ws_sig["defense_wick_ratio"], "bar_rvol": ws_sig["bar_rvol"]}
+        custom_flags = ws_reasons
+        if ws_score >= 56.0:
+            execution_zone = "ZONE_2_STOP_HUNT_SHIELD"
+            action = "CONFIRMATION_SHIELD"
+            vol_pres = 94.0
+        elif ws_score >= 44.0:
+            execution_zone = "ZONE_3_STAGED_DEFENSIVE"
+            action = "STAGED_EXIT_50_50"
+            vol_pres = 97.0
         else:
-            action = "TRAILING_FLOOR"
-            vol_pres = 97.1
+            execution_zone = "ZONE_1_GENUINE_BREAKDOWN"
+            action = "ROUTE_PROTECTIVE_EXIT"
+            vol_pres = 100.0
+    elif otype in ("SMART_STOP_LIMIT", "STOP_LIMIT"):
+        is_sell = req.side.upper() == "SELL"
+        sl_px = req.stop_limit_price or round(req.limit_price * (0.985 if is_sell else 1.015), 2)
+        c_last = req.recent_candles[last_idx]
+        gapped = (c_last.open < sl_px and c_last.high < sl_px) if is_sell else (c_last.open > sl_px and c_last.low > sl_px)
+        gap_past = round(max(0.0, ((sl_px - c_last.open) if is_sell else (c_last.open - sl_px)) / max(1e-6, sl_px) * 100.0), 2)
+        order_telemetry = {"stop_limit_floor": sl_px, "gapped_through": gapped, "gap_past_limit_pct": gap_past}
+        if not gapped:
+            execution_zone = "ZONE_1_ORDERLY_BAND"
+            action = "ROUTE_STOP_LIMIT"
+            vol_pres = 100.0
+        elif gap_past >= 4.0 or metrics.total_toxicity_score >= rules.toxicity_threshold:
+            execution_zone = "ZONE_3_STAGED_RECOVERY"
+            action = "STAGED_GAP_RECOVERY_40_60"
+            vol_pres = 100.0
+            custom_flags = [f"Severe gap-through ({gap_past:.1f}% past limit ${sl_px:.2f}) — staged liquidity recovery activated"]
+        else:
+            execution_zone = "ZONE_2_ADAPTIVE_COLLAR"
+            action = "ADAPTIVE_SPREAD_COLLAR"
+            vol_pres = 100.0
+            custom_flags = [f"Mild gap-through ({gap_past:.1f}% past limit ${sl_px:.2f}) — adaptive spread collar engaged"]
+    elif otype in ("SMART_TAKE_PROFIT", "TAKE_PROFIT"):
+        mom_score, mom_reasons, mom_tel = evaluate_breakout_momentum_score(
+            req.recent_candles, last_idx, req.limit_price, req.side, req.candle_interval_minutes, rules, metrics, compute_atr
+        )
+        order_telemetry = mom_tel
+        custom_flags = mom_reasons
+        if mom_score >= 70.0:
+            execution_zone = "ZONE_3_SCALED_BREAKOUT"
+            action = "SCALED_EXIT_40_30_30"
+            vol_pres = 100.0
+        elif mom_score >= 50.0:
+            execution_zone = "ZONE_2_PROFIT_RATCHET"
+            action = "PROFIT_FLOOR_RATCHET"
+            vol_pres = 100.0
+        else:
+            execution_zone = "ZONE_1_PROFIT_LOCK"
+            action = "ROUTE_PROFIT_LOCK"
+            vol_pres = 100.0
+    elif otype in ("SMART_TRAILING_STOP", "TRAILING_STOP"):
+        is_sell = req.side.upper() == "SELL"
+        c_last = req.recent_candles[last_idx]
+        span = max(c_last.high - c_last.low, 1e-6)
+        wick = max(0.0, (min(c_last.open, c_last.close) - c_last.low) if is_sell else (c_last.high - max(c_last.open, c_last.close))) / span
+        order_telemetry = {"base_trail_pct": req.trail_pct, "defense_wick_ratio": round(wick, 2)}
+        if metrics.total_toxicity_score >= max(54.0, rules.toxicity_threshold - 14.0) and wick < 0.36:
+            execution_zone = "ZONE_3_TOXIC_COMPRESSION"
+            action = "COMPRESS_TRAIL_58PCT"
+            vol_pres = 100.0
+        elif wick >= 0.36 and metrics.rvol <= 1.85:
+            execution_zone = "ZONE_2_WICK_CUSHION"
+            action = "WICK_ABSORPTION_CUSHION"
+            vol_pres = 96.0
+        else:
+            execution_zone = "ZONE_1_STANDARD_TRAIL"
+            action = "ROUTE_TRAILING_STOP"
+            vol_pres = 100.0
     else:
-        action = req.protection_mode
-        if action == "TRAILING_FLOOR":
-            vol_pres = 97.1
-        elif action == "SMART_TRANCHES":
-            vol_pres = 95.5
-        elif action == "REQUIRE_CONFIRMATION":
-            vol_pres = 45.0
+        is_dangerous = is_tail_precision_dangerous(
+            metrics=metrics,
+            rules=rules,
+            preset=req.preset,
+            protection_enabled=True,
+        )
+        execution_zone = resolve_execution_zone(metrics=metrics, rules=rules, is_dangerous=is_dangerous)
+        if not is_dangerous:
+            action = "ROUTE_TO_EXCHANGE"
+            vol_pres = 100.0
+        elif req.protection_mode == "ADAPTIVE_AUTO":
+            if execution_zone == "ZONE_3_METRIC_TRANCHES":
+                action = "SMART_TRANCHES"
+                vol_pres = 95.5
+            else:
+                action = "TRAILING_FLOOR"
+                vol_pres = 97.1
         else:
-            vol_pres = 0.0
+            action = req.protection_mode
+            if action == "TRAILING_FLOOR":
+                vol_pres = 97.1
+            elif action == "SMART_TRANCHES":
+                vol_pres = 95.5
+            elif action == "REQUIRE_CONFIRMATION":
+                vol_pres = 45.0
+            else:
+                vol_pres = 0.0
 
     receipt = build_mifid_audit_receipt(
         symbol=req.symbol,
@@ -436,17 +675,21 @@ async def broker_oms_evaluate(req: BrokerLiveCheckRequest):
         broker_volume_preserved_pct=vol_pres,
         capital_saved_usd=0.0,
         execution_zone=execution_zone,
+        order_type=otype,
+        custom_flags=custom_flags,
     )
     _record_audit_receipt(receipt)
 
     return {
         "broker_order_id": req.broker_order_id,
         "symbol": req.symbol,
+        "order_type": otype,
         "oms_action": action,
         "execution_zone": execution_zone,
         "broker_volume_preserved_pct": vol_pres,
         "toxicity_score": metrics.total_toxicity_score,
         "threshold": rules.toxicity_threshold,
+        "order_telemetry": order_telemetry,
         "metrics": metrics.model_dump(),
         "compliance_receipt": receipt,
     }
@@ -538,10 +781,11 @@ async def get_portfolio():
     return {"portfolio": USER_PORTFOLIO.model_dump()}
 
 
-@app.put("/api/v1/portfolio", tags=["6. Cartera & Perfil del Inversor"])
+@app.put("/api/v1/portfolio", tags=["6. Portfolio & Investor Profile"])
 async def update_portfolio(portfolio: PortfolioState):
     global USER_PORTFOLIO
     USER_PORTFOLIO = portfolio
+    save_user_portfolio_json(USER_PORTFOLIO.model_dump())
     return {"portfolio": USER_PORTFOLIO.model_dump()}
 
 

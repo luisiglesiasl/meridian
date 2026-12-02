@@ -35,6 +35,15 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional, Dict, Any, Tuple
 from pydantic import BaseModel, Field
 
+from smart_orders_engine import (
+    simulate_smart_stop_loss,
+    simulate_smart_stop_limit,
+    simulate_smart_take_profit,
+    simulate_smart_trailing_stop,
+    evaluate_stop_hunt_whipsaw_score,
+    evaluate_breakout_momentum_score,
+)
+
 
 class Candle(BaseModel):
     timestamp: int          # Unix timestamp en segundos
@@ -69,7 +78,23 @@ class SmartOrderRequest(BaseModel):
     scenario_id: str = "crash_news"
     candle_interval_minutes: int = 5
     side: Literal["BUY", "SELL"] = "BUY"
+    order_type: Literal[
+        "SMART_LIMIT",
+        "LIMIT",
+        "SMART_STOP_LOSS",
+        "STOP_LOSS",
+        "SMART_STOP_LIMIT",
+        "STOP_LIMIT",
+        "SMART_TAKE_PROFIT",
+        "TAKE_PROFIT",
+        "SMART_TRAILING_STOP",
+        "TRAILING_STOP",
+    ] = "SMART_LIMIT"
     limit_price: float = 90.0
+    stop_limit_price: Optional[float] = None
+    trail_pct: float = Field(default=3.5, ge=0.4, le=20.0)
+    max_stop_slippage_pct: float = Field(default=2.0, ge=0.4, le=12.0)
+    confirmation_bars: int = Field(default=2, ge=1, le=5)
     quantity: float = 10.0
     time_in_force: str = "Day"
     protection_enabled: bool = True
@@ -80,15 +105,23 @@ class SmartOrderRequest(BaseModel):
         "TRAILING_FLOOR",
         "WAIT_FOR_BOUNCE",
         "REQUIRE_CONFIRMATION",
+        "CONFIRMATION_SHIELD",
+        "STAGED_EXIT",
+        "ADAPTIVE_COLLAR",
+        "STAGED_RECOVERY",
+        "PROFIT_RATCHET",
+        "SCALED_EXIT",
+        "WICK_FILTER",
+        "TOXIC_TIGHTEN",
     ] = "ADAPTIVE_AUTO"
     preset: Literal["AUTO_SIGMA", "CONSERVATIVE", "MODERATE", "AGGRESSIVE", "CUSTOM"] = "AUTO_SIGMA"
     rules: RiskRules = Field(default_factory=RiskRules)
     earnings_window_active: bool = False
     earnings_label: Optional[str] = None
     portfolio_tightening: float = Field(default=1.0, ge=0.65, le=1.25)
-    # Campos opcionales de microestructura L1/L2 inyectados por el OMS del bróker en producción
+    # Optional L1/L2 microstructure fields injected by broker OMS in production
     spread_bps: Optional[float] = None
-    order_book_imbalance: Optional[float] = None  # -1.0 (venta extrema) a +1.0 (compra extrema)
+    order_book_imbalance: Optional[float] = None  # -1.0 (heavy sell) to +1.0 (heavy buy)
 
 
 class MetricBreakdown(BaseModel):
@@ -325,8 +358,8 @@ def calibrate_asset_rules(
     )
 
     explanation = (
-        f"Régimen de volatilidad {stats['vol_tier']} ({annual_vol}% anual · Beta {stats['empirical_beta']}): "
-        f"umbrales Tail-Precision calibrados a 2σ del activo (Tox >= {int(tox_th)}/100, caída máx. {max_drop_pct}%, RVOL {max_rvol}x, Gap {max_gap}%)."
+        f"{stats['vol_tier']} volatility regime ({annual_vol}%/yr · Beta {stats['empirical_beta']}): "
+        f"Tail-Precision thresholds calibrated to 2σ (Tox >= {int(tox_th)}/100, max velocity {max_drop_pct}%, RVOL {max_rvol}x, Gap {max_gap}%)."
     )
 
     return {
@@ -362,10 +395,10 @@ def compute_metric_likelihoods(
 
     def _classify(prob_pct: float) -> Tuple[str, str]:
         if prob_pct >= 52.0:
-            return "green", "Probable"
+            return "green", "Likely"
         if prob_pct >= 20.0:
-            return "amber", "Moderado"
-        return "red", "Poco probable"
+            return "amber", "Moderate"
+        return "red", "Low prob."
 
     def _pct_pos(val: float, lo: float, hi: float) -> float:
         return round(max(4.0, min(96.0, ((val - lo) / max(1e-6, hi - lo)) * 100.0)), 1)
@@ -636,38 +669,38 @@ def evaluate_toxicity_at_index(
 
     flags: List[str] = []
     if rules.enable_velocity and drop_pct >= rules.max_drop_pct:
-        verb = "subida vertical" if is_sell else "caída"
+        verb = "vertical surge" if is_sell else "drop"
         flags.append(
-            f"Velocidad crítica: {verb} del {drop_pct:.2f}% en {rules.lookback_minutes} min (máx. permitido {rules.max_drop_pct:.1f}%)"
+            f"Critical velocity: {verb} of {drop_pct:.2f}% in {rules.lookback_minutes} min (cap {rules.max_drop_pct:.1f}%)"
         )
     if rules.enable_rvol and rvol >= rules.max_rvol:
         flags.append(
-            f"Volumen institucional anómalo: {rvol:.2f}x sobre la media habitual (límite {rules.max_rvol:.1f}x)"
+            f"Anomalous institutional volume: {rvol:.2f}x normal baseline (cap {rules.max_rvol:.1f}x)"
         )
     if rules.enable_rsi and is_sell and rsi_val >= (100.0 - rules.min_rsi):
         flags.append(
-            f"Rally explosivo sin techo: RSI en {rsi_val:.1f} (umbral sobrecompra {100.0 - rules.min_rsi:.0f})"
+            f"Overextended upside surge: RSI at {rsi_val:.1f} (overbought threshold {100.0 - rules.min_rsi:.0f})"
         )
     elif rules.enable_rsi and (not is_sell) and rsi_val <= rules.min_rsi:
         flags.append(
-            f"RSI fuera de rango: RSI en {rsi_val:.1f} (mínimo permitido {rules.min_rsi:.0f})"
+            f"Momentum breakdown: RSI at {rsi_val:.1f} (floor {rules.min_rsi:.0f})"
         )
     if rules.enable_atr and atr_multiple >= rules.max_atr_multiple:
         flags.append(
-            f"Volatilidad anómala: {atr_multiple:.2f}x el ATR normal (límite {rules.max_atr_multiple:.1f}x)"
+            f"Volatility expansion: {atr_multiple:.2f}x baseline ATR (cap {rules.max_atr_multiple:.1f}x)"
         )
     if rules.enable_divergence and divergence_pct >= rules.max_benchmark_divergence_pct:
-        dir_txt = "sube" if is_sell else "cae"
+        dir_txt = "surges" if is_sell else "drops"
         flags.append(
-            f"Divergencia frente al índice: {dir_txt} un {divergence_pct:.2f}% más que el mercado (límite {rules.max_benchmark_divergence_pct:.1f}%)"
+            f"Index divergence: {dir_txt} {divergence_pct:.2f}% faster than benchmark (cap {rules.max_benchmark_divergence_pct:.1f}%)"
         )
     if rules.enable_gap_guard and opening_gap_pct >= rules.max_gap_pct:
         flags.append(
-            f"Gap Guard activado: hueco adverso de apertura del {opening_gap_pct:.2f}% (límite {rules.max_gap_pct:.1f}%)"
+            f"Gap Guard triggered: adverse opening gap of {opening_gap_pct:.2f}% (cap {rules.max_gap_pct:.1f}%)"
         )
     if rules.enable_earnings_guard and earnings_window_active:
         flags.append(
-            "Earnings / Catalyst Guard: ventana de evento corporativo activo con riesgo de salto binario"
+            "Earnings / Catalyst Guard: corporate event window active with binary jump risk"
         )
 
     return MetricBreakdown(
@@ -760,15 +793,19 @@ def build_mifid_audit_receipt(
     broker_volume_preserved_pct: float,
     capital_saved_usd: float,
     execution_zone: str = "ZONE_1_SAFE",
+    order_type: str = "SMART_LIMIT",
+    custom_flags: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
-    Genera un recibo determinista y criptográficamente verificable (SHA-256)
-    para auditoría regulatoria MiFID II / FCA Consumer Duty / Best Execution.
+    Generates a deterministic, cryptographically verifiable SHA-256 receipt
+    for MiFID II Art. 27 / FCA Consumer Duty / Best Execution compliance.
     """
     ts_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    eff_flags = custom_flags if custom_flags is not None else metrics.triggered_flags
     canonical_obj = {
         "symbol": symbol,
         "side": side,
+        "order_type": order_type,
         "limit_price": round(limit_price, 4),
         "quantity": round(quantity, 4),
         "protection_mode": protection_mode,
@@ -776,12 +813,12 @@ def build_mifid_audit_receipt(
         "decision": decision,
         "toxicity_score": metrics.total_toxicity_score,
         "threshold": rules.toxicity_threshold,
-        "flags": metrics.triggered_flags,
+        "flags": eff_flags,
         "rules": rules.model_dump(),
     }
     raw = json.dumps(canonical_obj, sort_keys=True, ensure_ascii=True).encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
-    receipt_id = f"SHD-AUD-{digest[:8].upper()}"
+    receipt_id = f"MRD-AUD-{digest[:8].upper()}"
 
     return {
         "receipt_id": receipt_id,
@@ -789,6 +826,7 @@ def build_mifid_audit_receipt(
         "regulation_framework": "MiFID II Art. 27 (Best Execution) · FCA Consumer Duty",
         "symbol": symbol,
         "side": side,
+        "order_type": order_type,
         "limit_price": round(limit_price, 2),
         "quantity": quantity,
         "protection_mode": protection_mode,
@@ -799,7 +837,7 @@ def build_mifid_audit_receipt(
         "broker_volume_preserved_pct": round(broker_volume_preserved_pct, 1),
         "capital_saved_usd": round(capital_saved_usd, 2),
         "deterministic_sha256": digest,
-        "audit_flags": metrics.triggered_flags or ["Flujo verificado dentro de umbrales deterministas"],
+        "audit_flags": eff_flags or ["Order flow verified within deterministic thresholds"],
     }
 
 
@@ -828,7 +866,23 @@ def simulate_order_comparison(
     is_sell = req.side.upper() == "SELL"
     metric_likelihoods = compute_metric_likelihoods(candles, req.candle_interval_minutes, rules, req.side)
 
-    # Buscar el primer toque del precio al nivel límite
+    # Dispatch non-Limit resting order types to Meridian Multi-Order-Type Engine v6.0
+    otype = (req.order_type or "SMART_LIMIT").upper()
+    helpers = {
+        "evaluate_toxicity_at_index": evaluate_toxicity_at_index,
+        "build_mifid_audit_receipt": build_mifid_audit_receipt,
+        "compute_atr": compute_atr,
+    }
+    if otype in ("SMART_STOP_LOSS", "STOP_LOSS"):
+        return simulate_smart_stop_loss(candles, req, rules, calibration, metric_likelihoods, helpers)
+    if otype in ("SMART_STOP_LIMIT", "STOP_LIMIT"):
+        return simulate_smart_stop_limit(candles, req, rules, calibration, metric_likelihoods, helpers)
+    if otype in ("SMART_TAKE_PROFIT", "TAKE_PROFIT"):
+        return simulate_smart_take_profit(candles, req, rules, calibration, metric_likelihoods, helpers)
+    if otype in ("SMART_TRAILING_STOP", "TRAILING_STOP"):
+        return simulate_smart_trailing_stop(candles, req, rules, calibration, metric_likelihoods, helpers)
+
+    # Find first touch of limit price
     touch_idx: Optional[int] = None
     for i in range(min(12, len(candles) // 4), len(candles)):
         if is_sell and candles[i].high >= limit_price:
@@ -843,12 +897,16 @@ def simulate_order_comparison(
         max_high = max(c.high for c in candles) if candles else 0.0
         return {
             "touched": False,
+            "order_type": otype,
             "message": f"Price never reached ${limit_price:.2f} in this window (range: ${min_low:.2f} – ${max_high:.2f}). Try a limit price within range.",
             "min_price": round(min_low, 2),
             "max_price": round(max_high, 2),
             "applied_rules": rules.model_dump(),
             "calibration_info": calibration["asset_regime"],
             "metric_likelihoods": metric_likelihoods,
+            "price_lines": [
+                {"price": limit_price, "label": f"Limit ${limit_price:.2f}", "color": "#111110", "style": "dashed"},
+            ],
         }
 
     touch_candle = candles[touch_idx]
@@ -872,7 +930,7 @@ def simulate_order_comparison(
 
     standard_result = {
         "status": "EXECUTED_BLINDLY",
-        "status_label": "Vendida a ciegas" if is_sell else "Ejecutada a ciegas",
+        "status_label": "Blind Sell Limit" if is_sell else "Blind Buy Limit",
         "fill_timestamp": touch_candle.timestamp,
         "fill_index": touch_idx,
         "fill_price": round(std_fill_price, 2),
@@ -918,7 +976,7 @@ def simulate_order_comparison(
     if not is_dangerous:
         smart_result = {
             "status": "EXECUTED_SAFE",
-            "status_label": "Zona 1 · Ejecutada (Flujo Sano)",
+            "status_label": "Zone 1 · Executed (Healthy Flow)",
             "execution_zone": execution_zone,
             "resolved_mode": effective_mode,
             "fill_timestamp": touch_candle.timestamp,
@@ -938,14 +996,14 @@ def simulate_order_comparison(
             "label": f"Zone 1 · Safe Fill @ ${std_fill_price:.2f} (Tox {metrics.total_toxicity_score}/100)",
         })
     else:
-        # Peligro de cola detectado en el toque (Zona 2 o Zona 3)
+        # Tail-risk toxicity detected on touch (Zone 2 or Zone 3)
         if effective_mode == "INVALIDATE":
             broker_volume_preserved_pct = 0.0
             loss_avoided_usd = round(max(0.0, -std_final_pnl_usd), 2)
             max_pain_avoided_usd = round(max(0.0, abs(std_fill_price - min_after_fill) * req.quantity), 2)
             smart_result = {
                 "status": "INVALIDATED_PROTECTED",
-                "status_label": "Orden Invalidada (Capital Protegido)",
+                "status_label": "Order Invalidated (Liquidity Shielded)",
                 "execution_zone": execution_zone,
                 "resolved_mode": effective_mode,
                 "fill_timestamp": touch_candle.timestamp,
@@ -967,12 +1025,12 @@ def simulate_order_comparison(
             })
 
         elif effective_mode == "REQUIRE_CONFIRMATION":
-            broker_volume_preserved_pct = 45.0  # Tasa histórica media de re-confirmación consciente
+            broker_volume_preserved_pct = 45.0  # Historical conscious re-confirmation rate
             loss_avoided_usd = round(max(0.0, -std_final_pnl_usd), 2)
             max_pain_avoided_usd = round(max(0.0, abs(std_fill_price - min_after_fill) * req.quantity), 2)
             smart_result = {
                 "status": "PAUSED_CONFIRMATION",
-                "status_label": "Pausada · Confirmación Móvil",
+                "status_label": "Paused · Mobile Confirmation",
                 "execution_zone": execution_zone,
                 "resolved_mode": effective_mode,
                 "fill_timestamp": touch_candle.timestamp,
@@ -1042,7 +1100,7 @@ def simulate_order_comparison(
                             "price": round(c_now.close, 2),
                             "timestamp": c_now.timestamp,
                             "toxicity_at_fill": tox_j,
-                            "reason": f"Enfriamiento inicial de toxicidad ({tox_j:.1f}/100)",
+                            "reason": f"Initial toxicity cooling ({tox_j:.1f}/100)",
                         })
                         events.append({
                             "timestamp": c_now.timestamp,
@@ -1063,7 +1121,7 @@ def simulate_order_comparison(
                             "price": round(c_now.close, 2),
                             "timestamp": c_now.timestamp,
                             "toxicity_at_fill": tox_j,
-                            "reason": f"Estabilización de métricas y soporte ({tox_j:.1f}/100)",
+                            "reason": f"Microstructure & support stabilization ({tox_j:.1f}/100)",
                         })
                         events.append({
                             "timestamp": c_now.timestamp,
@@ -1084,7 +1142,7 @@ def simulate_order_comparison(
                             "price": round(c_now.close, 2),
                             "timestamp": c_now.timestamp,
                             "toxicity_at_fill": tox_j,
-                            "reason": f"Normalización de flujo y giro confirmado ({tox_j:.1f}/100)",
+                            "reason": f"Flow normalization & turn confirmed ({tox_j:.1f}/100)",
                         })
                         events.append({
                             "timestamp": c_now.timestamp,
@@ -1107,7 +1165,7 @@ def simulate_order_comparison(
                 diff_usd = round(t_pnl_usd - std_final_pnl_usd, 2)
                 smart_result = {
                     "status": "EXECUTED_SMART_TRANCHES",
-                    "status_label": f"{zone_prefix}Tramos ({len(tranches_executed)}/3 · Prom. ${avg_px:.2f})",
+                    "status_label": f"{zone_prefix}Tranches ({len(tranches_executed)}/3 · Avg ${avg_px:.2f})",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": tranches_executed[-1]["timestamp"],
@@ -1125,7 +1183,7 @@ def simulate_order_comparison(
                 loss_avoided_usd = round(max(0.0, -std_final_pnl_usd), 2)
                 smart_result = {
                     "status": "EXPIRED_NO_BOUNCE",
-                    "status_label": f"{zone_prefix}Tramos en espera (Sin estabilización)",
+                    "status_label": f"{zone_prefix}Tranches Held (No Stabilization)",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": touch_candle.timestamp,
@@ -1191,7 +1249,7 @@ def simulate_order_comparison(
                 diff_usd = round(b_pnl_usd - std_final_pnl_usd, 2)
                 smart_result = {
                     "status": "EXECUTED_TRAILING_FLOOR",
-                    "status_label": f"{zone_prefix}Suelo Dinámico @ ${trail_fill_px:.2f}",
+                    "status_label": f"{zone_prefix}Trailing Floor @ ${trail_fill_px:.2f}",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": t_candle.timestamp,
@@ -1208,14 +1266,14 @@ def simulate_order_comparison(
                     "timestamp": t_candle.timestamp,
                     "price": trail_fill_px,
                     "type": "SMART_BOUNCE_FILL",
-                    "label": f"{zone_prefix}Suelo Dinámico @ ${trail_fill_px:.2f} (ref. ${prev_extreme:.2f})",
+                    "label": f"{zone_prefix}Trailing Floor @ ${trail_fill_px:.2f} (ref. ${prev_extreme:.2f})",
                 })
             else:
                 broker_volume_preserved_pct = 0.0
                 loss_avoided_usd = round(max(0.0, -std_final_pnl_usd), 2)
                 smart_result = {
                     "status": "EXPIRED_NO_BOUNCE",
-                    "status_label": f"{zone_prefix}Suelo Dinámico sin giro confirmado",
+                    "status_label": f"{zone_prefix}Trailing Floor Unfilled (No Turn)",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": touch_candle.timestamp,
@@ -1234,7 +1292,7 @@ def simulate_order_comparison(
                 "timestamp": touch_candle.timestamp,
                 "price": round(std_fill_price, 2),
                 "type": "SMART_FREEZE",
-                "label": f"Congelada en ${std_fill_price:.2f}: esperando suelo",
+                "label": f"Frozen @ ${std_fill_price:.2f}: awaiting floor",
             })
             bounce_idx: Optional[int] = None
             for j in range(touch_idx + 2, len(candles)):
@@ -1264,7 +1322,7 @@ def simulate_order_comparison(
                 broker_volume_preserved_pct = 100.0
                 smart_result = {
                     "status": "EXECUTED_ON_BOUNCE",
-                    "status_label": f"Ejecutada tras Rebote @ ${b_price:.2f}",
+                    "status_label": f"Executed on Bounce @ ${b_price:.2f}",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": b_candle.timestamp,
@@ -1281,14 +1339,14 @@ def simulate_order_comparison(
                     "timestamp": b_candle.timestamp,
                     "price": b_price,
                     "type": "SMART_BOUNCE_FILL",
-                    "label": f"Suelo confirmado: ejecutada @ ${b_price:.2f}",
+                    "label": f"Floor Confirmed @ ${b_price:.2f}",
                 })
             else:
                 broker_volume_preserved_pct = 0.0
                 loss_avoided_usd = round(max(0.0, -std_final_pnl_usd), 2)
                 smart_result = {
                     "status": "EXPIRED_NO_BOUNCE",
-                    "status_label": "No ejecutada (Sin rebote seguro)",
+                    "status_label": "Unfilled (No Safe Rebound)",
                     "execution_zone": execution_zone,
                     "resolved_mode": effective_mode,
                     "fill_timestamp": touch_candle.timestamp,
@@ -1314,12 +1372,13 @@ def simulate_order_comparison(
         broker_volume_preserved_pct=broker_volume_preserved_pct,
         capital_saved_usd=smart_result.get("capital_saved_usd", 0.0),
         execution_zone=execution_zone,
+        order_type=otype,
     )
 
     b2b_webhook_payload = {
-        "protocol_version": "smart-oms/v5.0",
+        "protocol_version": "meridian-oms/v6.0",
         "symbol": req.symbol,
-        "order_type": f"SMART_LIMIT_{req.side.upper()}",
+        "order_type": f"{otype}_{req.side.upper()}",
         "client_limit_price": limit_price,
         "protection_mode": req.protection_mode,
         "resolved_mode": effective_mode,
@@ -1347,17 +1406,27 @@ def simulate_order_comparison(
             "order_book_imbalance": metrics.order_book_imbalance,
         },
         "compliance_receipt": audit_receipt,
-        "audit_reasons": metrics.triggered_flags or ["Flujo de órdenes sano dentro de umbrales normales"],
+        "audit_reasons": metrics.triggered_flags or ["Healthy order flow within deterministic thresholds"],
     }
 
     return {
         "touched": True,
+        "order_type": otype,
         "applied_rules": rules.model_dump(),
         "calibration_info": calibration["asset_regime"],
         "metric_likelihoods": metric_likelihoods,
         "standard_order": standard_result,
         "smart_order": smart_result,
         "metrics_at_touch": metrics.model_dump(),
+        "order_telemetry": {
+            "primary_score_name": "Adverse-Selection Toxicity",
+            "primary_score": metrics.total_toxicity_score,
+            "threshold": rules.toxicity_threshold,
+            "flex_cap": round(flex_cap, 2),
+        },
+        "price_lines": [
+            {"price": limit_price, "label": f"Limit ${limit_price:.2f}", "color": "#111110", "style": "dashed"},
+        ],
         "chart_events": events,
         "audit_receipt": audit_receipt,
         "b2b_webhook_payload": b2b_webhook_payload,
@@ -1506,15 +1575,29 @@ def estimate_fill_probability(
         interval_minutes=req.candle_interval_minutes,
         tightening=req.portfolio_tightening,
     )
+    otype = (req.order_type or "SMART_LIMIT").upper()
+    is_stop_family = otype in ("SMART_STOP_LOSS", "STOP_LOSS", "SMART_STOP_LIMIT", "STOP_LIMIT", "SMART_TRAILING_STOP", "TRAILING_STOP")
+    is_tp_family = otype in ("SMART_TAKE_PROFIT", "TAKE_PROFIT")
+    is_trailing = otype in ("SMART_TRAILING_STOP", "TRAILING_STOP")
     is_sell = req.side.upper() == "SELL"
+    # Trigger direction for Monte Carlo:
+    # - Limit / Take-Profit: SELL triggers UP (>=), BUY triggers DOWN (<=)
+    # - Stop-Loss / Stop-Limit / Trailing Stop: SELL triggers DOWN (<=), BUY triggers UP (>=)
+    trigger_up = (not is_sell) if is_stop_family else is_sell
+    eff_trigger_px = (
+        round(current_price * (1.0 - req.trail_pct / 100.0 if is_sell else 1.0 + req.trail_pct / 100.0), 2)
+        if is_trailing
+        else req.limit_price
+    )
+
     is_gtc = req.time_in_force.upper() == "GTC"
     stats = compute_asset_realized_stats(candles, req.candle_interval_minutes)
     sigma_day = stats["sigma_day"]
     annual_vol = stats["annual_vol_pct"]
 
-    # Gap respecto a precio actual
-    raw_gap_pct = ((req.limit_price - current_price) / current_price) * 100.0
-    already_in_market = (req.limit_price <= current_price) if is_sell else (req.limit_price >= current_price)
+    # Gap relative to current spot price
+    raw_gap_pct = ((eff_trigger_px - current_price) / current_price) * 100.0
+    already_in_market = (eff_trigger_px <= current_price) if trigger_up else (eff_trigger_px >= current_price)
 
     # 1. Construir pool empírico de pasos históricos (retornos, rvol, atr_mult, gap) para Block-Bootstrap
     base_atr = compute_atr(candles, 14)
@@ -1534,14 +1617,14 @@ def estimate_fill_probability(
         rvol_i = cur_c.volume / max(1e-6, avg_vol)
         atr_i = (cur_c.high - cur_c.low) / max(1e-6, base_atr)
         gap_i = abs(cur_c.open - prev_c.close) / prev_c.close * 100.0
-        emp_steps.append((lr, wick_up if is_sell else wick_down, min(6.0, rvol_i), min(6.0, atr_i), min(12.0, gap_i)))
+        emp_steps.append((lr, wick_up if trigger_up else wick_down, min(6.0, rvol_i), min(6.0, atr_i), min(12.0, gap_i)))
 
     if len(emp_steps) < 6:
         emp_steps = [(0.0, 0.004, 1.0, 1.0, 0.2)] * 10
 
     # Escala temporal de cada paso de simulación:
     # Para Day: 12 pasos de ~32.5 min (1 día); para 5D: 20 pasos de 0.25 días; para 30D (GTC): 21 pasos diarios
-    seed_val = hash((req.symbol, len(candles), round(current_price, 1), is_sell)) & 0xFFFFFFFF
+    seed_val = hash((req.symbol, len(candles), round(current_price, 1), trigger_up, otype)) & 0xFFFFFFFF
     rng = random.Random(seed_val)
     n_paths = 260
 
@@ -1570,17 +1653,17 @@ def estimate_fill_probability(
                 step_lr += rng.gauss(0.0, sigma_day * math.sqrt(dt_days) * 0.18)
                 next_px = px * math.exp(step_lr)
                 wick_ext = max(0.001, wick_e * scale_ret)
-                extreme_px = next_px * (1.0 + wick_ext) if is_sell else next_px * max(0.5, (1.0 - wick_ext))
+                extreme_px = next_px * (1.0 + wick_ext) if trigger_up else next_px * max(0.5, (1.0 - wick_ext))
 
                 recent_pxs.append(next_px)
-                win_ref = min(recent_pxs[-4:]) if is_sell else max(recent_pxs[-4:])
-                win_move_pct = max(0.0, ((extreme_px - win_ref) / max(1e-6, win_ref) * 100.0) if is_sell else ((win_ref - extreme_px) / max(1e-6, win_ref) * 100.0))
+                win_ref = min(recent_pxs[-4:]) if trigger_up else max(recent_pxs[-4:])
+                win_move_pct = max(0.0, ((extreme_px - win_ref) / max(1e-6, win_ref) * 100.0) if trigger_up else ((win_ref - extreme_px) / max(1e-6, win_ref) * 100.0))
 
                 # Correlación realista: caídas rápidas aumentan RVOL, ATR y desploman RSI
                 stress = win_move_pct / max(0.8, sigma_day * 100.0)
                 sim_rvol = round(max(0.4, rvol_e * (0.75 + 0.35 * stress)), 2)
                 sim_atr = round(max(0.4, atr_e * (0.75 + 0.32 * stress)), 2)
-                sim_rsi = round(min(92.0, 52.0 + stress * 16.0) if is_sell else max(8.0, 48.0 - stress * 16.0), 1)
+                sim_rsi = round(min(92.0, 52.0 + stress * 16.0) if trigger_up else max(8.0, 48.0 - stress * 16.0), 1)
                 sim_div = round(win_move_pct * (0.55 + 0.30 * rng.random()), 2)
                 sim_gap = round(gap_e if s == 0 else gap_e * 0.45, 2)
 
@@ -1622,13 +1705,13 @@ def estimate_fill_probability(
     paths_month = _simulate_horizon_paths(21.0, 21)
 
     pt_day, pj_day, ttf_day = _evaluate_frontier_point(
-        paths_day, current_price, req.limit_price, is_sell, rules, req.protection_enabled, parametric_pass, False, req.protection_mode
+        paths_day, current_price, eff_trigger_px, trigger_up, rules, req.protection_enabled, parametric_pass, False, req.protection_mode
     )
     pt_week, pj_week, ttf_week = _evaluate_frontier_point(
-        paths_week, current_price, req.limit_price, is_sell, rules, req.protection_enabled, parametric_pass, True, req.protection_mode
+        paths_week, current_price, eff_trigger_px, trigger_up, rules, req.protection_enabled, parametric_pass, True, req.protection_mode
     )
     pt_month, pj_month, ttf_month = _evaluate_frontier_point(
-        paths_month, current_price, req.limit_price, is_sell, rules, req.protection_enabled, parametric_pass, True, req.protection_mode
+        paths_month, current_price, eff_trigger_px, trigger_up, rules, req.protection_enabled, parametric_pass, True, req.protection_mode
     )
 
     active_paths = paths_month if is_gtc else paths_day
@@ -1637,7 +1720,19 @@ def estimate_fill_probability(
     ttf_active = ttf_month if is_gtc else ttf_day
     cond_pass_rate = min(0.99, p_smart_active / max(0.01, p_touch_active)) if req.protection_enabled else 1.0
 
-    # Format Expected Time-to-Fill
+    if is_stop_family:
+        # For Stop-Loss / Stop-Limit / Trailing Stop: report Stop Trigger Probability + Whipsaw/Gap Shield
+        p_main_active = p_touch_active
+        day_disp, week_disp, month_disp = pt_day, pt_week, pt_month
+    elif is_tp_family:
+        # For Take-Profit: report Target Reach Probability (always executes or ratchets upward from target!)
+        p_main_active = p_touch_active
+        day_disp, week_disp, month_disp = pt_day, pt_week, pt_month
+    else:
+        p_main_active = p_smart_active
+        day_disp, week_disp, month_disp = pj_day, pj_week, pj_month
+
+    # Format Expected Time-to-Fill / Trigger
     if already_in_market:
         ttf_label = "Immediate (< 5 min)"
     elif ttf_active is None:
@@ -1648,36 +1743,60 @@ def estimate_fill_probability(
     else:
         ttf_label = f"~{ttf_active:.1f} days"
 
-    # 3. Optimal Limit Price Frontier
+    # 3. Optimal Trigger / Limit Price Frontier
     optimal_suggestion = None
-    if not already_in_market and p_smart_active < 0.62:
-        best_cand = None
-        best_score = -1.0
-        for frac in (0.25, 0.45, 0.65, 0.80):
-            cand_px = round(req.limit_price + (current_price - req.limit_price) * frac, 2)
-            _, cand_pj, cand_ttf = _evaluate_frontier_point(
-                active_paths, current_price, cand_px, is_sell, rules, req.protection_enabled, parametric_pass, is_gtc, req.protection_mode
+    if (not is_trailing) and (not already_in_market):
+        if is_stop_family and p_touch_active > 0.42:
+            # Stop sits too tight inside normal volatility noise -> suggest widening to ~1.35 daily sigma
+            safe_dist = max(0.025, min(0.09, sigma_day * 1.45))
+            cand_px = round(current_price * (1.0 + safe_dist if trigger_up else 1.0 - safe_dist), 2)
+            cand_pt, _, _ = _evaluate_frontier_point(
+                active_paths, current_price, cand_px, trigger_up, rules, False, parametric_pass, is_gtc, req.protection_mode
             )
-            gain = cand_pj - p_smart_active
-            price_cost_pct = abs((cand_px - req.limit_price) / max(1e-6, req.limit_price)) * 100.0
-            if gain >= 0.10 and price_cost_pct <= 4.5:
-                utility = (gain * 100.0) / max(0.4, price_cost_pct ** 0.7)
-                if utility > best_score:
-                    best_score = utility
-                    sign_d = "+" if cand_px > req.limit_price else ""
-                    diff_pct = round(((cand_px - req.limit_price) / req.limit_price) * 100.0, 2)
-                    best_cand = {
-                        "suggested_price": cand_px,
-                        "current_prob_pct": round(p_smart_active * 100.0, 1),
-                        "suggested_prob_pct": round(cand_pj * 100.0, 1),
-                        "prob_gain_pct": round(gain * 100.0, 1),
-                        "price_diff_pct": diff_pct,
-                        "summary": (
-                            f"Moving limit to ${cand_px:.2f} ({sign_d}{diff_pct}%) lifts safe fill probability "
-                            f"from {round(p_smart_active * 100.0, 1)}% to {round(cand_pj * 100.0, 1)}%"
-                        ),
-                    }
-        optimal_suggestion = best_cand
+            if cand_pt < p_touch_active - 0.08:
+                diff_pct = round(((cand_px - eff_trigger_px) / max(1e-6, eff_trigger_px)) * 100.0, 2)
+                sign_d = "+" if diff_pct >= 0 else ""
+                optimal_suggestion = {
+                    "suggested_price": cand_px,
+                    "current_prob_pct": round(p_touch_active * 100.0, 1),
+                    "suggested_prob_pct": round(cand_pt * 100.0, 1),
+                    "prob_gain_pct": round((p_touch_active - cand_pt) * 100.0, 1),
+                    "price_diff_pct": diff_pct,
+                    "summary": (
+                        f"Stop sits inside daily noise ({round(p_touch_active*100)}% hit odds). Widening to ${cand_px:.2f} "
+                        f"({sign_d}{diff_pct}%) cuts false whipsaw risk to {round(cand_pt*100)}%"
+                    ),
+                }
+        elif (not is_stop_family) and p_main_active < 0.62:
+            best_cand = None
+            best_score = -1.0
+            for frac in (0.25, 0.45, 0.65, 0.80):
+                cand_px = round(eff_trigger_px + (current_price - eff_trigger_px) * frac, 2)
+                cand_pt, cand_pj, _ = _evaluate_frontier_point(
+                    active_paths, current_price, cand_px, trigger_up, rules, req.protection_enabled, parametric_pass, is_gtc, req.protection_mode
+                )
+                cand_metric = cand_pt if is_tp_family else cand_pj
+                gain = cand_metric - p_main_active
+                price_cost_pct = abs((cand_px - eff_trigger_px) / max(1e-6, eff_trigger_px)) * 100.0
+                if gain >= 0.10 and price_cost_pct <= 4.5:
+                    utility = (gain * 100.0) / max(0.4, price_cost_pct ** 0.7)
+                    if utility > best_score:
+                        best_score = utility
+                        sign_d = "+" if cand_px > eff_trigger_px else ""
+                        diff_pct = round(((cand_px - eff_trigger_px) / eff_trigger_px) * 100.0, 2)
+                        word = "target" if is_tp_family else "limit"
+                        best_cand = {
+                            "suggested_price": cand_px,
+                            "current_prob_pct": round(p_main_active * 100.0, 1),
+                            "suggested_prob_pct": round(cand_metric * 100.0, 1),
+                            "prob_gain_pct": round(gain * 100.0, 1),
+                            "price_diff_pct": diff_pct,
+                            "summary": (
+                                f"Moving {word} to ${cand_px:.2f} ({sign_d}{diff_pct}%) lifts reach probability "
+                                f"from {round(p_main_active * 100.0, 1)}% to {round(cand_metric * 100.0, 1)}%"
+                            ),
+                        }
+            optimal_suggestion = best_cand
 
     param_factors = {
         "Velocity": p_vel,
@@ -1690,29 +1809,53 @@ def estimate_fill_probability(
     worst_metric_name = min(param_factors, key=lambda k: param_factors[k])
     worst_block_pct = round((1.0 - param_factors[worst_metric_name]) * 100.0, 1)
 
-    p_smart_pct = round(p_smart_active * 100.0, 1)
-    if already_in_market:
-        bottleneck = (
-            "Price is marketable: immediate fill expected while flow stays healthy."
-            if cond_pass_rate >= 0.68
-            else f"Price is marketable, though active filters screen toxic touches (primary constraint: {worst_metric_name})."
-        )
-    elif p_touch_active < 0.28:
-        bottleneck = (
-            f"Distance ({raw_gap_pct:+.1f}%) is wide for current volatility ({annual_vol}%/yr)"
-            + (" in a single session. Try GTC." if not is_gtc else ".")
-        )
-    elif req.protection_enabled and cond_pass_rate < 0.52:
-        bottleneck = f"Primary filter constraint: {worst_metric_name} screens ~{worst_block_pct}% of sharp touches."
-    elif p_smart_pct >= 58.0:
-        bottleneck = f"Optimal balance: gap ({raw_gap_pct:+.1f}%) well aligned with realized volatility ({annual_vol}%) and active guardrails."
+    p_smart_pct = round(p_main_active * 100.0, 1)
+    if is_stop_family:
+        box_title = "Stop Trigger Risk"
+        if already_in_market:
+            bottleneck = "Stop trigger is already crossed vs spot — order would evaluate immediately."
+        elif p_smart_pct <= 25.0:
+            bottleneck = f"Well-placed cushion ({raw_gap_pct:+.1f}% vs {annual_vol}%/yr vol): low whipsaw noise risk, with Hard Safety Floor armed."
+        elif p_smart_pct <= 50.0:
+            bottleneck = f"Moderate trigger odds ({p_smart_pct}%): Anti-Stop-Hunt shield guards thin wicks while honoring catastrophic floor."
+        else:
+            bottleneck = f"Tight stop inside normal volatility ({annual_vol}%/yr): high noise-sweep likelihood. Consider widening or using Confirmation Shield."
+        tone = "green" if p_smart_pct <= 28.0 else "amber" if p_smart_pct <= 52.0 else "red"
+    elif is_tp_family:
+        box_title = "Target Reach Odds"
+        if already_in_market:
+            bottleneck = "Target is already in-the-money — Profit-Floor Ratchet will evaluate breakout momentum immediately."
+        elif p_smart_pct >= 50.0:
+            bottleneck = f"High target reach odds ({p_smart_pct}%): Smart Take-Profit locks target as Hard Floor and trails institutional breakouts."
+        else:
+            bottleneck = f"Target ({raw_gap_pct:+.1f}%) sits beyond 1-session volatility ({annual_vol}%/yr); GTC maximizes breakout capture."
+        tone = "green" if p_smart_pct >= 48.0 else "amber" if p_smart_pct >= 22.0 else "red"
     else:
-        bottleneck = f"Conditional simulation: {round(p_touch_active*100)}% price touch × {round(cond_pass_rate*100)}% filter pass rate."
+        box_title = "Fill Probability"
+        if already_in_market:
+            bottleneck = (
+                "Price is marketable: immediate fill expected while flow stays healthy."
+                if cond_pass_rate >= 0.68
+                else f"Price is marketable, though active filters screen toxic touches (primary constraint: {worst_metric_name})."
+            )
+        elif p_touch_active < 0.28:
+            bottleneck = (
+                f"Distance ({raw_gap_pct:+.1f}%) is wide for current volatility ({annual_vol}%/yr)"
+                + (" in a single session. Try GTC." if not is_gtc else ".")
+            )
+        elif req.protection_enabled and cond_pass_rate < 0.52:
+            bottleneck = f"Primary filter constraint: {worst_metric_name} screens ~{worst_block_pct}% of sharp touches."
+        elif p_smart_pct >= 58.0:
+            bottleneck = f"Optimal balance: gap ({raw_gap_pct:+.1f}%) well aligned with realized volatility ({annual_vol}%) and active guardrails."
+        else:
+            bottleneck = f"Conditional simulation: {round(p_touch_active*100)}% price touch × {round(cond_pass_rate*100)}% filter pass rate."
+        tone = "green" if p_smart_pct >= 55.0 else "amber" if p_smart_pct >= 25.0 else "red"
 
-    tone = "green" if p_smart_pct >= 55.0 else "amber" if p_smart_pct >= 25.0 else "red"
     corr_drag = round(max(0.0, (parametric_pass - cond_pass_rate) * 100.0), 1)
 
     return {
+        "box_title": box_title,
+        "order_type": otype,
         "standard_limit_prob_pct": round(p_touch_active * 100.0, 1),
         "filter_pass_rate_pct": round(cond_pass_rate * 100.0, 1),
         "smart_limit_prob_pct": p_smart_pct,
@@ -1721,9 +1864,9 @@ def estimate_fill_probability(
         "horizon_label": "30D (GTC)" if is_gtc else "Today (Day)",
         "expected_time_to_fill": ttf_label,
         "horizons": {
-            "day_pct": round(pj_day * 100.0, 1),
-            "week_pct": round(pj_week * 100.0, 1),
-            "month_pct": round(pj_month * 100.0, 1),
+            "day_pct": round(day_disp * 100.0, 1),
+            "week_pct": round(week_disp * 100.0, 1),
+            "month_pct": round(month_disp * 100.0, 1),
         },
         "optimal_price_suggestion": optimal_suggestion,
         "simulation_meta": {

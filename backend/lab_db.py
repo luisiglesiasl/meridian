@@ -149,6 +149,33 @@ def init_db() -> None:
             )
             """
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS working_orders (
+                order_id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_portfolio_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                updated_at INTEGER NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS compliance_receipts (
+                receipt_id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                payload_json TEXT NOT NULL
+            )
+            """
+        )
         # Migración segura de columnas opcionales en shadow_orders
         existing_cols = {row[1] for row in cur.execute("PRAGMA table_info(shadow_orders)").fetchall()}
         if "session_id" not in existing_cols:
@@ -684,3 +711,85 @@ def export_latest_benchmark_csv() -> Optional[str]:
         return buf.getvalue()
     finally:
         conn.close()
+
+
+# --- Persistent Platform State (Working Orders, User Portfolio & MiFID II Compliance Receipts) ---
+
+def upsert_working_order(order: Dict[str, Any]) -> None:
+    conn = _get_conn()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO working_orders (order_id, created_at, payload_json) VALUES (?, ?, ?)",
+            (order["order_id"], int(order.get("created_at", int(time.time()))), json.dumps(order)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_working_order(order_id: str) -> None:
+    conn = _get_conn()
+    try:
+        conn.execute("DELETE FROM working_orders WHERE order_id = ?", (order_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_working_orders(limit: int = 100) -> List[Dict[str, Any]]:
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT payload_json FROM working_orders ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+    finally:
+        conn.close()
+
+
+def save_user_portfolio_json(payload: Dict[str, Any]) -> None:
+    conn = _get_conn()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO user_portfolio_state (id, updated_at, payload_json) VALUES (1, ?, ?)",
+            (int(time.time()), json.dumps(payload)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def load_user_portfolio_json() -> Optional[Dict[str, Any]]:
+    conn = _get_conn()
+    try:
+        row = conn.execute("SELECT payload_json FROM user_portfolio_state WHERE id = 1").fetchone()
+        return json.loads(row["payload_json"]) if row else None
+    finally:
+        conn.close()
+
+
+def upsert_compliance_receipt(receipt: Dict[str, Any]) -> None:
+    rid = receipt.get("receipt_id")
+    if not rid:
+        return
+    conn = _get_conn()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO compliance_receipts (receipt_id, created_at, payload_json) VALUES (?, ?, ?)",
+            (rid, int(time.time()), json.dumps(receipt)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_compliance_receipts(limit: int = 50) -> List[Dict[str, Any]]:
+    conn = _get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT payload_json FROM compliance_receipts ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+    finally:
+        conn.close()
+

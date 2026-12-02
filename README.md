@@ -46,7 +46,19 @@ Validated **100% causally (zero look-ahead bias)** across **45,376 real US equit
 | **Tail-Risk Reduction (CVaR 5%)** | **`+7.1 pp`** worst-case drawdown cut | Reduces severe 5% tail drawdown from `-28.89%` to `-21.82%` |
 | **Broker P&L Unit Economics** | **`+$2.62M+ / yr`** net uplift | 250K-account broker model (LTV retention + margin relief + Pro ARR) |
 | **Pre-Trade Sidecar Latency** | **`0.10 ms` mean · `0.17 ms` p99** | `9,627` evals/sec single-thread · Docker VPC sidecar · zero LLM in path |
-| **Regulatory Auditability** | **MiFID II Art. 27 · SHA-256** | Deterministic cryptographic receipt emitted on every order decision |
+| **Regulatory Auditability** | **MiFID II Art. 27 · SHA-256** | Deterministic `MRD-AUD-` cryptographic receipt emitted on every order decision |
+
+### Meridian v6.0 · Multi-Order-Type Smart Execution Suite
+
+Beyond Limit Orders, Meridian applies strictly causal (`<1 ms`, zero look-ahead) microstructure evaluation across **all 5 resting/conditional retail order types** (excluding immediate Market Orders):
+
+| Smart Order Type | Retail Failure Mode Solved | 3-Zone Causal Engine | Real Historical Proof |
+| :--- | :--- | :--- | :--- |
+| **Smart Limit** (`SMART_LIMIT`) | Catching falling knives / earnings gaps | Z1 Direct Fill · Z2 Causal Trailing Floor · Z3 Metric Tranches (30/35/35) | `ASML Oct '24` (`+3.34%`, 100% vol) · `NVDA DeepSeek` (`+3.23%`, 100% vol) |
+| **Smart Stop-Loss** (`SMART_STOP_LOSS`) | Stop-hunts, flash wicks & opening spread blowouts | Z1 Immediate Genuine Breakdown Exit · Z2 Confirmation Shield + Hard Catastrophic Floor · Z3 50/50 Staged De-Risk | `TSLA Oct '24` (`+63.98%` whipsaw saved, Hard Floor armed) |
+| **Smart Stop-Limit** (`SMART_STOP_LIMIT`) | Overnight gap-through leaving Stop-Limits stranded unfilled | Z1 Orderly Band · Z2 Adaptive Spread Collar · Z3 40/60 Staged Liquidity Recovery | `SMCI Oct '24` (`+31.16%` rescued vs Blind Stranded, 100% vol) |
+| **Smart Take-Profit** (`SMART_TAKE_PROFIT`) | Capping winners early into institutional breakouts | Z1 Climax Profit Lock · Z2 Profit-Floor Ratchet (100% Hard Floor) · Z3 40/30/30 Scale-Out | `NVDA May '24` (`+7.66%` extra alpha, 100% vol) |
+| **Smart Trailing Stop** (`SMART_TRAILING_STOP`) | Mid-trend noise shakeouts & lagging crash exits | Z1 Calibrated Trail · Z2 Wick-Absorption Cushion · Z3 Toxic Breakdown Compression (`0.58x`) | `META Jan '25` (`+2.68%` higher exit, 100% vol) |
 
 ---
 

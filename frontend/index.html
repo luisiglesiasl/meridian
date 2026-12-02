@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meridian · Context-Aware Smart Limit Suite</title>
+  <title>Meridian · Context-Aware Smart Order Suite</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/vendor/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261201-en-v2" />
+  <link rel="stylesheet" href="/styles.css?v=20261202-v6" />
 </head>
 <body>
   <!-- TOPBAR · ATELIER EDITORIAL -->
@@ -21,7 +21,7 @@
       </div>
       <div class="ib-brand-text">
         <span class="ib-name">Meridian<span class="ib-name-sub">Brokerage</span></span>
-        <span class="ib-plugin-tag">Smart Limit Suite · v5.1</span>
+        <span class="ib-plugin-tag">Smart Order Suite · v6.0</span>
       </div>
     </div>
 
@@ -340,6 +340,74 @@
     </div>
   </div>
 
+  <!-- ON-DEMAND POP-UP: EXECUTION AUDIT & MiFID II CRYPTOGRAPHIC RECEIPT -->
+  <div id="execAuditModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="execAuditTitle">
+    <div class="pt-modal-box" style="max-width:820px;">
+      <div class="pt-modal-head">
+        <div>
+          <div class="pt-head-title-row">
+            <h3 id="execAuditTitle">Execution Audit &amp; Best-Execution Proof</h3>
+            <span id="eaZonePill" class="pill pill-green">--</span>
+          </div>
+          <p id="eaSubTitle" class="pt-modal-sub">Deterministic (&lt;1 ms) causal comparison: Standard Broker Order vs. Meridian Smart Execution</p>
+        </div>
+        <button type="button" id="btnCloseExecAudit" class="close-x" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="ea-compare-grid">
+        <div class="ea-card ea-blind">
+          <span class="ea-card-eyebrow">STANDARD BROKER ORDER (BLIND)</span>
+          <strong id="eaBlindStatus" class="ea-card-title">--</strong>
+          <div class="ea-card-metrics">
+            <div><span>Fill / Terminal</span><strong id="eaBlindPx">--</strong></div>
+            <div><span>Window Outcome</span><strong id="eaBlindPnl">--</strong></div>
+          </div>
+        </div>
+        <div class="ea-card ea-smart">
+          <span class="ea-card-eyebrow">MERIDIAN SMART EXECUTION</span>
+          <strong id="eaSmartStatus" class="ea-card-title">--</strong>
+          <div class="ea-card-metrics">
+            <div><span>Avg Fill / Mark</span><strong id="eaSmartPx">--</strong></div>
+            <div><span>Net Advantage</span><strong id="eaSmartLift" class="txt-green">--</strong></div>
+            <div><span>Broker Volume</span><strong id="eaSmartVol">--</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="eaNarrativeBox" class="ea-narrative-box">--</div>
+
+      <div id="eaTranchesWrap" class="ea-tranches-wrap hidden">
+        <span class="ea-sec-lbl">STAGED EXECUTION TRACE</span>
+        <div id="eaTranchesList" class="ea-tranches-list"></div>
+      </div>
+
+      <div class="ea-telemetry-grid" id="eaTelemetryGrid"></div>
+
+      <div class="ea-flags-wrap">
+        <span class="ea-sec-lbl">DETERMINISTIC MICROSTRUCTURE SIGNALS</span>
+        <ul id="eaFlagsList" class="flags-list"></ul>
+      </div>
+
+      <div class="ea-receipt-bar">
+        <div>
+          <span class="ea-sec-lbl">MiFID II ART. 27 · SHA-256 AUDIT RECEIPT</span>
+          <div class="ea-hash-row">
+            <code id="eaReceiptId">MRD-AUD---------</code>
+            <code id="eaReceiptHash" class="ea-sha-code">--</code>
+          </div>
+        </div>
+        <button type="button" id="btnCopyReceiptHash" class="ib-btn-outline-sm">Copy SHA-256</button>
+      </div>
+
+      <div class="pt-modal-foot">
+        <div class="pt-foot-actions">
+          <span class="muted-sm">100% causal evaluation · zero look-ahead bias · zero LLMs in execution path</span>
+          <button type="button" id="btnCloseExecAuditDone" class="ib-btn-blue">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ASSET QUOTE HEADER · ATELIER EDITORIAL -->
   <section class="quote-header" id="tradeQuoteHeader">
     <div class="quote-left">
@@ -377,7 +445,7 @@
           <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
           <polyline points="16 7 22 7 22 13"></polyline>
         </svg>
-        <span>Quote &amp; Smart Limit</span>
+        <span>Quote &amp; Smart Orders</span>
       </button>
       <button class="subtab-btn" data-view="viewOrders">
         <svg class="subtab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -437,16 +505,42 @@
           <div class="ohlc-bar" id="ohlcReadout">
             <span id="chartSourceLabel">Yahoo Finance Real-Time</span>
           </div>
-          <div class="chart-hint">Click chart to set Limit Price</div>
+          <div id="chartHintLbl" class="chart-hint">Click chart to set Limit Price</div>
         </div>
         <div id="ibChart" class="ib-chart-canvas">
           <div id="chartLoadingOverlay" class="chart-loading hidden">Loading live market data...</div>
         </div>
       </div>
 
-      <!-- SUB-VIEW 1: QUOTE TELEMETRY (PRO MODE) -->
+      <!-- SUB-VIEW 1: QUOTE VERDICT STRIP + PRO TELEMETRY -->
       <div id="viewQuote" class="subview-panel">
         <div id="untouchedNotice" class="notice-amber hidden"></div>
+
+        <!-- WHISPER-QUIET ATELIER EXECUTION VERDICT STRIP (PROGRESSIVE DISCLOSURE -> AUDIT POP-UP) -->
+        <div id="execVerdictStrip" class="exec-verdict-strip hidden">
+          <div class="evs-left">
+            <div class="evs-badges">
+              <span id="evsOrderTypePill" class="evs-type-pill">SMART LIMIT</span>
+              <span id="evsZonePill" class="pill pill-green">ZONE 1</span>
+            </div>
+            <div class="evs-compare-line">
+              <span class="evs-blind-lbl">Blind: <strong id="evsBlindTxt">--</strong></span>
+              <span class="evs-arrow">&rarr;</span>
+              <span class="evs-smart-lbl">Meridian: <strong id="evsSmartTxt">--</strong></span>
+            </div>
+          </div>
+          <div class="evs-right">
+            <div class="evs-kpi">
+              <span id="evsLiftLbl">Advantage</span>
+              <strong id="evsLiftVal" class="txt-green">--</strong>
+            </div>
+            <div class="evs-kpi">
+              <span>Broker Vol.</span>
+              <strong id="evsVolVal">100%</strong>
+            </div>
+            <button type="button" id="btnOpenExecAudit" class="ib-btn-outline-sm">Execution Audit &#8599;</button>
+          </div>
+        </div>
 
         <div class="micro-strip pro-only" id="microStrip" style="margin-top:0;">
           <div class="micro-cell">
@@ -673,7 +767,7 @@
               </div>
               <div class="pf-dark-tile">
                 <strong id="pfDarkMode">--</strong>
-                <span>Smart Limit mode</span>
+                <span>Smart Order mode</span>
               </div>
             </div>
 
@@ -774,7 +868,7 @@
                 </span>
                 <div>
                   <h4>Sector Flow</h4>
-                  <p>Current weight vs. post Smart Limit</p>
+                  <p>Current weight vs. post Smart Order</p>
                 </div>
               </div>
             </div>
@@ -1210,7 +1304,7 @@
 
           <div class="ticket-grid-2">
             <div>
-              <label class="ib-label">QUANTITY</label>
+              <label id="lblQtyUnit" class="ib-label">QUANTITY</label>
               <div class="stepper-box">
                 <input id="inputQty" type="number" min="1" step="1" value="10" />
                 <button type="button" id="qtyMinus">-</button>
@@ -1219,9 +1313,9 @@
             </div>
             <div>
               <label class="ib-label">UNIT</label>
-              <select class="ib-select">
-                <option>Shares</option>
-                <option>USD Amount</option>
+              <select id="selectUnit" class="ib-select">
+                <option value="SHARES" selected>Shares</option>
+                <option value="USD">USD Amount</option>
               </select>
             </div>
           </div>
@@ -1231,12 +1325,24 @@
             <div>
               <label class="ib-label">ORDER TYPE</label>
               <select id="selectOrderType" class="ib-select">
-                <option value="SMART_LIMIT" selected>Smart Limit (Meridian)</option>
-                <option value="LIMIT">Limit (Standard)</option>
+                <optgroup label="Meridian Smart Suite (Protected)">
+                  <option value="SMART_LIMIT" selected>Smart Limit</option>
+                  <option value="SMART_STOP_LOSS">Smart Stop-Loss</option>
+                  <option value="SMART_STOP_LIMIT">Smart Stop-Limit</option>
+                  <option value="SMART_TAKE_PROFIT">Smart Take-Profit</option>
+                  <option value="SMART_TRAILING_STOP">Smart Trailing Stop</option>
+                </optgroup>
+                <optgroup label="Standard Orders (Unprotected)">
+                  <option value="LIMIT">Limit (Standard)</option>
+                  <option value="STOP_LOSS">Stop-Loss (Standard)</option>
+                  <option value="STOP_LIMIT">Stop-Limit (Standard)</option>
+                  <option value="TAKE_PROFIT">Take-Profit (Standard)</option>
+                  <option value="TRAILING_STOP">Trailing Stop (Fixed)</option>
+                </optgroup>
               </select>
             </div>
             <div>
-              <label class="ib-label">LIMIT PRICE</label>
+              <label id="lblPrimaryPrice" class="ib-label">LIMIT PRICE</label>
               <div class="stepper-box">
                 <input id="inputLimitPrice" type="number" step="0.5" value="0" />
                 <button type="button" id="priceMinus">-</button>
@@ -1245,15 +1351,39 @@
             </div>
           </div>
 
-          <!-- COMPACT SHIELDORDER CARD + ANCHORED FLOATING POPOVER -->
+          <!-- DYNAMIC SECONDARY ORDER PARAMETERS (ONLY SHOWN FOR STOP-LOSS / STOP-LIMIT / TRAILING STOP) -->
+          <div id="extraOrderParamRow" class="ticket-grid-2 hidden" style="margin-top:-2px;">
+            <div id="fieldStopLimitPx" class="hidden">
+              <label class="ib-label">LIMIT FLOOR ($)</label>
+              <input id="inputStopLimitPrice" type="number" step="0.5" value="0" class="ib-input" />
+            </div>
+            <div id="fieldTrailPct" class="hidden">
+              <label class="ib-label">TRAIL DISTANCE (%)</label>
+              <input id="inputTrailPct" type="number" min="0.5" max="20" step="0.5" value="3.5" class="ib-input" />
+            </div>
+            <div id="fieldStopSlippage" class="hidden">
+              <label id="lblStopSlippage" class="ib-label">SAFETY FLOOR (%)</label>
+              <input id="inputStopSlippage" type="number" min="0.5" max="10" step="0.5" value="2.0" class="ib-input" />
+            </div>
+            <div id="fieldConfirmBars" class="hidden">
+              <label class="ib-label">CONFIRM BARS</label>
+              <select id="selectConfirmBars" class="ib-select">
+                <option value="1">1 Bar (Fast)</option>
+                <option value="2" selected>2 Bars (Rec.)</option>
+                <option value="3">3 Bars (Patient)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- COMPACT MERIDIAN SMART PROTECTION CARD + ANCHORED FLOATING POPOVER -->
           <div class="shield-plugin-box" id="shieldPluginBox">
             <div class="shield-compact-top">
               <label class="shield-checkbox-row">
                 <input type="checkbox" id="chkShieldEnabled" checked />
-                <span class="shield-chk-title">Smart Limit Protection</span>
+                <span id="shieldChkTitle" class="shield-chk-title">Smart Limit Protection</span>
                 <span class="shield-b2b-pill">ALGO</span>
               </label>
-              <button type="button" id="btnToggleShieldPopover" class="shield-pop-trigger" title="Open 3-Zone strategy & 5-metric calibration">
+              <button type="button" id="btnToggleShieldPopover" class="shield-pop-trigger" title="Open 3-Zone strategy & microstructure calibration">
                 <span>Configure</span>
                 <span class="sp-arr">&#8599;</span>
               </button>
@@ -1268,11 +1398,11 @@
             </div>
 
             <!-- FLOATING CALIBRATION POPOVER (LEFT OF TICKET) -->
-            <div id="shieldPopoverPanel" class="shield-popover hidden" role="dialog" aria-label="Smart Limit Calibration">
+            <div id="shieldPopoverPanel" class="shield-popover hidden" role="dialog" aria-label="Smart Order Calibration">
               <div class="shield-pop-head">
                 <div>
-                  <h4>Smart Limit Calibration</h4>
-                  <p>Toxic-flow routing strategy &amp; 5 probability-gradient guardrails</p>
+                  <h4 id="shieldPopoverTitle">Smart Limit Calibration</h4>
+                  <p id="shieldPopoverSub">Toxic-flow routing strategy &amp; 5 probability-gradient guardrails</p>
                 </div>
                 <button type="button" id="btnCloseShieldPopover" class="close-x" aria-label="Close">&times;</button>
               </div>
@@ -1397,10 +1527,10 @@
             </div>
           </div>
 
-          <!-- FILL PROBABILITY COMPACT CARD -->
+          <!-- FILL / TRIGGER PROBABILITY COMPACT CARD -->
           <div class="fill-prob-box" id="ticketFillProbBox">
             <div class="fp-head">
-              <span>Fill Probability</span>
+              <span id="fpTitleLbl">Fill Probability</span>
               <span id="fpMainPct" class="pill pill-green">--%</span>
             </div>
             <div class="fp-bar-track">
@@ -1455,6 +1585,6 @@
     </aside>
   </main>
 
-  <script src="/app.js?v=20261201-en-v2"></script>
+  <script src="/app.js?v=20261202-v6"></script>
 </body>
 </html>

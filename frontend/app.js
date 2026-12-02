@@ -1,10 +1,16 @@
-// Estado global · ShieldOrder B2B v5.0 (Tail-Precision 3-Zone Adaptive Engine + Live Lab Alpaca)
+// Global State · Meridian v6.0 (Multi-Order-Type Smart Execution Suite + Live Lab Alpaca)
 const state = {
   symbol: "ASML",
   timeframe: "5m",
   caseId: null,
   side: "BUY",
-  uiMode: localStorage.getItem("shieldorder_ui_mode") || "standard", // "standard" | "pro"
+  orderType: "SMART_LIMIT",
+  unitMode: "SHARES", // "SHARES" | "USD"
+  stopLimitPrice: 0,
+  trailPct: 3.5,
+  maxStopSlippagePct: 2.0,
+  confirmationBars: 2,
+  uiMode: localStorage.getItem("meridian_ui_mode") || localStorage.getItem("shieldorder_ui_mode") || "standard",
   protectionEnabled: true,
   protectionMode: "ADAPTIVE_AUTO",
   preset: "AUTO_SIGMA",
@@ -20,20 +26,155 @@ const state = {
   },
   portfolio: null,
   lastImpact: null,
+  lastSimData: null,
   lastAssetStats: null,
   lastMarketPrice: 0,
   lastEarningsActive: false,
   metricLikelihoods: null,
   lastOptimalPrice: null,
   lastAuditLog: [],
-  geminiKey: localStorage.getItem("shieldorder_gemini_key") || "",
+  geminiKey: localStorage.getItem("meridian_gemini_key") || localStorage.getItem("shieldorder_gemini_key") || "",
   realCases: [],
   chart: null,
   candleSeries: null,
   volumeSeries: null,
-  limitLine: null,
+  priceLines: [],
   livePollTimer: null,
 };
+
+const ORDER_TYPE_CONFIG = {
+  LIMIT: {
+    smartCode: "SMART_LIMIT",
+    stdCode: "LIMIT",
+    shortLabel: "Smart Limit",
+    stdLabel: "Standard Limit",
+    priceLabel: "LIMIT PRICE",
+    chartHint: "Click chart to set Limit Price",
+    shieldTitle: "Smart Limit Protection",
+    popoverTitle: "Smart Limit Calibration",
+    popoverSub: "Adverse-selection 3-Zone router & 5 probability-gradient guardrails",
+    actionLabelBuy: "On anomalous sell-off touch:",
+    actionLabelSell: "On anomalous upside spike touch:",
+    defaultSide: "BUY",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (3-Zone · Recommended)", full: true, title: "Zone 1 Direct Fill, Zone 2 Causal Trailing Floor (+1.8%), Zone 3 Metric Tranches 30/35/35" },
+      { mode: "SMART_TRANCHES", label: "Tranches 30/35/35", title: "Splits entry into 30/35/35 tranches as toxicity cools" },
+      { mode: "TRAILING_FLOOR", label: "Trailing Floor", title: "Tracks sell-off causally until +1.8% rebound (+3% flex cap)" },
+      { mode: "INVALIDATE", label: "Invalidate Order", title: "Cancels resting order to preserve 100% cash liquidity" },
+      { mode: "REQUIRE_CONFIRMATION", label: "Mobile Confirm", title: "Pauses execution and sends client push confirmation" },
+    ],
+  },
+  STOP_LOSS: {
+    smartCode: "SMART_STOP_LOSS",
+    stdCode: "STOP_LOSS",
+    shortLabel: "Smart Stop-Loss",
+    stdLabel: "Standard Stop-Loss",
+    priceLabel: "STOP TRIGGER",
+    chartHint: "Click chart to set Stop Trigger",
+    shieldTitle: "Anti-Stop-Hunt Shield",
+    popoverTitle: "Smart Stop-Loss Calibration",
+    popoverSub: "Whipsaw liquidity-sweep shield bounded by Hard Catastrophic Safety Floor",
+    actionLabelBuy: "On short-squeeze stop touch:",
+    actionLabelSell: "On liquidity-sweep / stop-hunt touch:",
+    defaultSide: "SELL",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (3-Zone Anti-Stop-Hunt)", full: true, title: "Zone 1 Genuine Breakdown exits 100% immediately; Zone 2 Whipsaw Shield + Safety Floor; Zone 3 50/50 Staged De-Risk" },
+      { mode: "CONFIRMATION_SHIELD", label: "Confirmation Shield", title: "Requires bar-close confirmation with Hard Catastrophic Floor armed" },
+      { mode: "STAGED_EXIT", label: "Staged 50/50 Exit", title: "Immediately de-risks 50% at stop and holds 50% under confirmation shield" },
+      { mode: "REQUIRE_CONFIRMATION", label: "Mobile Confirm", title: "Alerts client on non-catastrophic sweep while keeping Safety Floor armed" },
+    ],
+  },
+  STOP_LIMIT: {
+    smartCode: "SMART_STOP_LIMIT",
+    stdCode: "STOP_LIMIT",
+    shortLabel: "Smart Stop-Limit",
+    stdLabel: "Standard Stop-Limit",
+    priceLabel: "STOP TRIGGER",
+    chartHint: "Click chart to set Stop Trigger",
+    shieldTitle: "Gap-Through Recovery",
+    popoverTitle: "Smart Stop-Limit Calibration",
+    popoverSub: "Rescues stranded Stop-Limit orders when price gaps straight past your Limit Floor",
+    actionLabelBuy: "On upside gap-through past limit:",
+    actionLabelSell: "On overnight / earnings gap-through:",
+    defaultSide: "SELL",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (3-Zone Gap Recovery)", full: true, title: "Zone 1 Orderly Band fill; Zone 2 Adaptive Spread Collar; Zone 3 40/60 Staged Liquidity Recovery" },
+      { mode: "STAGED_RECOVERY", label: "40/60 Gap Recovery", title: "Exits 40% on gap stabilization + 60% via causal trailing rebound" },
+      { mode: "ADAPTIVE_COLLAR", label: "Adaptive Collar", title: "Dynamically steps limit inside live spread to guarantee fill" },
+      { mode: "REQUIRE_CONFIRMATION", label: "Mobile Confirm", title: "Notifies client immediately on gap-through for 1-tap collar fill" },
+    ],
+  },
+  TAKE_PROFIT: {
+    smartCode: "SMART_TAKE_PROFIT",
+    stdCode: "TAKE_PROFIT",
+    shortLabel: "Smart Take-Profit",
+    stdLabel: "Standard Take-Profit",
+    priceLabel: "PROFIT TARGET",
+    chartHint: "Click chart to set Profit Target",
+    shieldTitle: "Momentum-Ride Ratchet",
+    popoverTitle: "Smart Take-Profit Calibration",
+    popoverSub: "Locks your target as a 100% Hard Profit Floor while riding institutional breakouts",
+    actionLabelBuy: "On downside target breakdown:",
+    actionLabelSell: "On institutional breakout at target:",
+    defaultSide: "SELL",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (3-Zone Momentum-Ride)", full: true, title: "Zone 1 Exhausted Rally locks 100%; Zone 2 Profit-Floor Ratchet; Zone 3 40/30/30 Breakout Scale-Out" },
+      { mode: "PROFIT_RATCHET", label: "Profit-Floor Ratchet", title: "Locks target as hard profit floor and trails upside causally" },
+      { mode: "SCALED_EXIT", label: "Scale-Out 40/30/30", title: "Banks 40% immediately at target + trails 30%/30% on momentum" },
+      { mode: "REQUIRE_CONFIRMATION", label: "Mobile Confirm", title: "Locks profit floor and alerts client to breakout momentum" },
+    ],
+  },
+  TRAILING_STOP: {
+    smartCode: "SMART_TRAILING_STOP",
+    stdCode: "TRAILING_STOP",
+    shortLabel: "Smart Trailing Stop",
+    stdLabel: "Fixed Trailing Stop",
+    priceLabel: "TRAIL REFERENCE",
+    chartHint: "Click chart to adjust Reference",
+    shieldTitle: "Regime-Adaptive Trail",
+    popoverTitle: "Smart Trailing Stop Calibration",
+    popoverSub: "Absorbs low-volume wick noise and compresses trail automatically during toxic crashes",
+    actionLabelBuy: "On volatility regime shift:",
+    actionLabelSell: "On volatility regime shift:",
+    defaultSide: "SELL",
+    modes: [
+      { mode: "ADAPTIVE_AUTO", label: "Adaptive Auto (3-Zone Regime Trail)", full: true, title: "Zone 1 Calibrated Trail; Zone 2 Wick-Absorption Noise Cushion; Zone 3 Toxic Breakdown Compression (0.58x)" },
+      { mode: "TOXIC_TIGHTEN", label: "Toxic Compression", title: "Compresses trailing distance on institutional sell-offs to lock higher gains" },
+      { mode: "WICK_FILTER", label: "Wick-Noise Cushion", title: "Absorbs thin-volume flash wicks bounded by Hard Safety Cap" },
+      { mode: "STAGED_EXIT", label: "Staged 50/50 Trail", title: "Combines toxic compression with wick-absorption noise filter" },
+    ],
+  },
+};
+
+function getOrderFamily(otype) {
+  const t = (otype || "SMART_LIMIT").toUpperCase();
+  if (t.includes("STOP_LIMIT")) return "STOP_LIMIT";
+  if (t.includes("STOP_LOSS")) return "STOP_LOSS";
+  if (t.includes("TAKE_PROFIT")) return "TAKE_PROFIT";
+  if (t.includes("TRAILING")) return "TRAILING_STOP";
+  return "LIMIT";
+}
+
+function isSmartOrderType(otype) {
+  return String(otype || "").toUpperCase().startsWith("SMART_");
+}
+
+function getEffectiveShares() {
+  const raw = parseFloat(document.getElementById("inputQty")?.value || "0");
+  if (!(raw > 0)) return 1;
+  if (state.unitMode === "USD") {
+    const px = parseFloat(document.getElementById("inputLimitPrice")?.value || "0") || state.lastMarketPrice || 100;
+    return Math.max(0.01, Number((raw / Math.max(0.01, px)).toFixed(4)));
+  }
+  return raw;
+}
+
+function formatOrderTypeName(otype) {
+  const fam = getOrderFamily(otype);
+  const cfg = ORDER_TYPE_CONFIG[fam];
+  if (!cfg) return otype;
+  return isSmartOrderType(otype) ? cfg.shortLabel : cfg.stdLabel;
+}
 
 document.addEventListener("DOMContentLoaded", async () => {
   const params = new URLSearchParams(window.location.search);
@@ -55,15 +196,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (urlCase) {
     const found = state.realCases.find((c) => c.id === urlCase);
     if (found) {
-      state.caseId = found.id;
-      state.symbol = found.symbol;
-      state.protectionMode = "ADAPTIVE_AUTO";
-      state.preset = "AUTO_SIGMA";
-      syncModeButtons();
-      syncPresetButtons();
-      markRibbonActive(null, found.id);
+      applyHistoricalCaseSelection(found);
     }
   }
+  applyOrderTypeUI(state.orderType, false);
   await loadMarketAndSimulate(true);
   await refreshBrokerROI();
   startLivePolling();
@@ -77,13 +213,164 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 function applyUiMode(mode) {
   state.uiMode = mode === "pro" ? "pro" : "standard";
-  localStorage.setItem("shieldorder_ui_mode", state.uiMode);
+  localStorage.setItem("meridian_ui_mode", state.uiMode);
   const isPro = state.uiMode === "pro";
   document.body.classList.toggle("pro-mode", isPro);
   const btnStd = document.getElementById("btnModeStandard");
   const btnPro = document.getElementById("btnModePro");
   if (btnStd) btnStd.classList.toggle("active", !isPro);
   if (btnPro) btnPro.classList.toggle("active", isPro);
+}
+
+function closeExecAuditModal() {
+  const m = document.getElementById("execAuditModal");
+  if (m) m.classList.add("hidden");
+}
+
+function openExecAuditModal() {
+  const m = document.getElementById("execAuditModal");
+  if (m && state.lastSimData) m.classList.remove("hidden");
+}
+
+function applyHistoricalCaseSelection(c) {
+  state.caseId = c.id;
+  state.symbol = c.symbol;
+  state.orderType = c.default_order_type || "SMART_LIMIT";
+  state.protectionEnabled = isSmartOrderType(state.orderType);
+  state.side = (c.default_side || "BUY").toUpperCase();
+  state.protectionMode = c.recommended_mode || "ADAPTIVE_AUTO";
+  state.preset = "AUTO_SIGMA";
+  if (c.suggested_stop_limit_price) {
+    state.stopLimitPrice = Number(c.suggested_stop_limit_price);
+    const slEl = document.getElementById("inputStopLimitPrice");
+    if (slEl) slEl.value = state.stopLimitPrice.toFixed(2);
+  }
+  if (c.suggested_trail_pct) {
+    state.trailPct = Number(c.suggested_trail_pct);
+    const trEl = document.getElementById("inputTrailPct");
+    if (trEl) trEl.value = state.trailPct.toFixed(1);
+  }
+  applySideUIOnly(state.side);
+  applyOrderTypeUI(state.orderType, false);
+  syncPresetButtons();
+  markRibbonActive(null, c.id);
+}
+
+function applySideUIOnly(side) {
+  state.side = side;
+  const isBuy = side === "BUY";
+  document.getElementById("tabBuy")?.classList.toggle("active", isBuy);
+  document.getElementById("tabSell")?.classList.toggle("active", !isBuy);
+  document.getElementById("quickBuyBtn")?.classList.toggle("active", isBuy);
+  document.getElementById("quickSellBtn")?.classList.toggle("active", !isBuy);
+  document.querySelector(".ticket-blue-header")?.classList.toggle("sell-mode", !isBuy);
+  const cta = document.getElementById("btnPlaceLiveOrder");
+  if (cta) {
+    const fam = getOrderFamily(state.orderType);
+    const verb = isBuy ? "Buy" : "Sell";
+    const suffix = fam === "STOP_LOSS" ? "Stop-Loss" : fam === "STOP_LIMIT" ? "Stop-Limit" : fam === "TAKE_PROFIT" ? "Take-Profit" : fam === "TRAILING_STOP" ? "Trailing Stop" : "Order";
+    cta.textContent = `${verb} ${suffix}`;
+    cta.classList.toggle("sell-btn", !isBuy);
+  }
+  const cfg = ORDER_TYPE_CONFIG[getOrderFamily(state.orderType)];
+  const actLbl = document.getElementById("shieldActionLabel");
+  if (actLbl && cfg) {
+    actLbl.textContent = isBuy ? cfg.actionLabelBuy : cfg.actionLabelSell;
+  }
+}
+
+function applyOrderTypeUI(newType, autoSuggestDefaults = false) {
+  const prevFam = getOrderFamily(state.orderType);
+  state.orderType = (newType || "SMART_LIMIT").toUpperCase();
+  const fam = getOrderFamily(state.orderType);
+  const cfg = ORDER_TYPE_CONFIG[fam];
+  const smart = isSmartOrderType(state.orderType);
+  state.protectionEnabled = smart;
+
+  const sel = document.getElementById("selectOrderType");
+  if (sel) sel.value = state.orderType;
+  const chk = document.getElementById("chkShieldEnabled");
+  if (chk) chk.checked = smart;
+  document.getElementById("shieldControlsBody")?.classList.toggle("hidden", !smart);
+  const trig = document.getElementById("btnToggleShieldPopover");
+  if (trig) trig.disabled = !smart;
+  if (!smart) closeShieldPopover();
+
+  const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  setTxt("lblPrimaryPrice", cfg.priceLabel);
+  setTxt("chartHintLbl", cfg.chartHint);
+  setTxt("shieldChkTitle", cfg.shieldTitle);
+  setTxt("shieldPopoverTitle", cfg.popoverTitle);
+  setTxt("shieldPopoverSub", cfg.popoverSub);
+
+  // Show/hide secondary parameter row cleanly
+  const extraRow = document.getElementById("extraOrderParamRow");
+  const fSl = document.getElementById("fieldStopLimitPx");
+  const fTr = document.getElementById("fieldTrailPct");
+  const fSlip = document.getElementById("fieldStopSlippage");
+  const fConf = document.getElementById("fieldConfirmBars");
+  const needsExtra = fam === "STOP_LOSS" || fam === "STOP_LIMIT" || fam === "TRAILING_STOP";
+  if (extraRow) extraRow.classList.toggle("hidden", !needsExtra);
+  if (fSl) fSl.classList.toggle("hidden", fam !== "STOP_LIMIT");
+  if (fTr) fTr.classList.toggle("hidden", fam !== "TRAILING_STOP");
+  if (fSlip) fSlip.classList.toggle("hidden", !needsExtra);
+  if (fConf) fConf.classList.toggle("hidden", fam !== "STOP_LOSS");
+  setTxt("lblStopSlippage", fam === "STOP_LIMIT" ? "COLLAR SLIPPAGE (%)" : fam === "TRAILING_STOP" ? "NOISE CAP (%)" : "SAFETY FLOOR (%)");
+
+  // Rebuild strategy buttons inside #modeSeg for this order family
+  const modeSeg = document.getElementById("modeSeg");
+  if (modeSeg) {
+    const validModes = cfg.modes.map((m) => m.mode);
+    if (!validModes.includes(state.protectionMode)) {
+      state.protectionMode = "ADAPTIVE_AUTO";
+    }
+    modeSeg.innerHTML = cfg.modes
+      .map(
+        (m) =>
+          `<button type="button" class="seg-btn ${m.full ? "seg-full" : ""} ${state.protectionMode === m.mode ? "active" : ""}" data-mode="${m.mode}" title="${m.title}">${m.label}</button>`
+      )
+      .join("");
+    modeSeg.querySelectorAll(".seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.protectionMode = btn.dataset.mode;
+        syncModeButtons();
+        updateLiveDynamicPortfolioCharts();
+        loadMarketAndSimulate(false);
+      });
+    });
+  }
+
+  if (autoSuggestDefaults && prevFam !== fam) {
+    // Switch side intuitively when moving between entry Limit and exit Stop/Take-Profit
+    applySideUIOnly(cfg.defaultSide);
+    if (state.lastMarketPrice > 0) {
+      const spot = state.lastMarketPrice;
+      const isSell = state.side === "SELL";
+      let sugPx = spot;
+      if (fam === "STOP_LOSS" || fam === "STOP_LIMIT") {
+        sugPx = spot * (isSell ? 0.975 : 1.025);
+      } else if (fam === "TAKE_PROFIT") {
+        sugPx = spot * (isSell ? 1.03 : 0.97);
+      } else if (fam === "TRAILING_STOP") {
+        sugPx = spot * (isSell ? 1 - state.trailPct / 100 : 1 + state.trailPct / 100);
+      } else {
+        sugPx = spot * (isSell ? 1.025 : 0.975);
+      }
+      document.getElementById("inputLimitPrice").value = sugPx.toFixed(2);
+      if (fam === "STOP_LIMIT") {
+        const slPx = sugPx * (isSell ? 0.985 : 1.015);
+        state.stopLimitPrice = Number(slPx.toFixed(2));
+        const slEl = document.getElementById("inputStopLimitPrice");
+        if (slEl) slEl.value = state.stopLimitPrice.toFixed(2);
+      }
+    }
+  } else {
+    applySideUIOnly(state.side);
+  }
+
+  const lbl = document.getElementById("shieldCompactModeLbl");
+  if (lbl) lbl.textContent = smart ? getModeDisplayLabel(state.protectionMode) : `Protection disabled (${cfg.stdLabel})`;
+  updateEstTotal();
 }
 
 function focusTicketRules() {
@@ -237,7 +524,7 @@ function initIBChart() {
     },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
     rightPriceScale: { borderColor: "#e7e4dc" },
-    timeScale: { borderColor: "#e7e4dc", timeVisible: true, secondsVisible: false },
+    timeScale: { borderColor: "#e7e4dc", timeVisible: true, secondsVisible: false, rightOffset: 7 },
   });
 
   state.candleSeries = state.chart.addCandlestickSeries({
@@ -288,16 +575,11 @@ async function loadRealCases() {
     const btn = document.createElement("button");
     btn.className = `ribbon-pill ${c.id === "aapl_healthy" ? "case-safe" : "case-pill"}`;
     btn.dataset.caseId = c.id;
-    btn.textContent = `${c.symbol} · ${c.date_label}`;
-    btn.title = c.title;
+    const tagShort = c.tag ? ` · ${c.tag}` : "";
+    btn.innerHTML = `${c.symbol} <span class="case-tag-mini">${c.tag || c.date_label}</span>`;
+    btn.title = `${c.title} (${c.date_label})${tagShort}`;
     btn.addEventListener("click", async () => {
-      state.caseId = c.id;
-      state.symbol = c.symbol;
-      state.protectionMode = c.recommended_mode || "ADAPTIVE_AUTO";
-      state.preset = "AUTO_SIGMA";
-      syncModeButtons();
-      syncPresetButtons();
-      markRibbonActive(null, c.id);
+      applyHistoricalCaseSelection(c);
       activateSubtab("viewQuote");
       await loadMarketAndSimulate(true);
     });
@@ -462,8 +744,30 @@ function bindEvents() {
       closeShieldPopover();
       closeQuantPopup();
       closeProfileModal();
+      closeExecAuditModal();
     }
   });
+
+  // Execution Audit Pop-up bindings
+  const btnOpenEa = document.getElementById("btnOpenExecAudit");
+  if (btnOpenEa) btnOpenEa.addEventListener("click", openExecAuditModal);
+  ["btnCloseExecAudit", "btnCloseExecAuditDone"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.addEventListener("click", closeExecAuditModal);
+  });
+  const eaOverlay = document.getElementById("execAuditModal");
+  if (eaOverlay) eaOverlay.addEventListener("click", (e) => { if (e.target === eaOverlay) closeExecAuditModal(); });
+  const btnCopyHash = document.getElementById("btnCopyReceiptHash");
+  if (btnCopyHash) {
+    btnCopyHash.addEventListener("click", () => {
+      const hashTxt = document.getElementById("eaReceiptHash")?.textContent || "";
+      if (hashTxt && navigator.clipboard) {
+        navigator.clipboard.writeText(hashTxt);
+        btnCopyHash.textContent = "Copied!";
+        setTimeout(() => (btnCopyHash.textContent = "Copy SHA-256"), 1600);
+      }
+    });
+  }
 
   // On-demand Portfolio Pop-ups (Quantitative Impact & Investor Mandate/Advisor)
   const openQuant = () => {
@@ -592,12 +896,7 @@ function bindEvents() {
   document.getElementById("navRealCases").addEventListener("click", async (e) => {
     e.preventDefault();
     if (state.realCases.length > 0) {
-      const c = state.realCases[0];
-      state.caseId = c.id;
-      state.symbol = c.symbol;
-      state.protectionMode = c.recommended_mode;
-      syncModeButtons();
-      markRibbonActive(null, c.id);
+      applyHistoricalCaseSelection(state.realCases[0]);
       activateSubtab("viewQuote");
       await loadMarketAndSimulate(true);
     }
@@ -700,22 +999,7 @@ function bindEvents() {
 
   // Buy / Sell
   const setSide = (side) => {
-    state.side = side;
-    const isBuy = side === "BUY";
-    document.getElementById("tabBuy").classList.toggle("active", isBuy);
-    document.getElementById("tabSell").classList.toggle("active", !isBuy);
-    document.getElementById("quickBuyBtn").classList.toggle("active", isBuy);
-    document.getElementById("quickSellBtn").classList.toggle("active", !isBuy);
-    document.querySelector(".ticket-blue-header").classList.toggle("sell-mode", !isBuy);
-    const cta = document.getElementById("btnPlaceLiveOrder");
-    cta.textContent = isBuy ? "Buy Order" : "Sell Order";
-    cta.classList.toggle("sell-btn", !isBuy);
-    const actLbl = document.getElementById("shieldActionLabel");
-    if (actLbl) {
-      actLbl.textContent = isBuy
-        ? "On anomalous sell-off touch:"
-        : "On anomalous upside spike touch:";
-    }
+    applySideUIOnly(side);
     loadMarketAndSimulate(false);
   };
   document.getElementById("tabBuy").addEventListener("click", () => setSide("BUY"));
@@ -725,16 +1009,46 @@ function bindEvents() {
 
   document.getElementById("btnExportPdf").addEventListener("click", () => window.print());
 
-  // Steppers
+  // Unit Toggle (Shares vs USD Amount)
+  const unitSel = document.getElementById("selectUnit");
+  if (unitSel) {
+    unitSel.addEventListener("change", (e) => {
+      const nextUnit = e.target.value === "USD" ? "USD" : "SHARES";
+      const prevUnit = state.unitMode;
+      if (nextUnit === prevUnit) return;
+      const qtyEl = document.getElementById("inputQty");
+      const px = parseFloat(document.getElementById("inputLimitPrice").value || "0") || state.lastMarketPrice || 100;
+      const curVal = parseFloat(qtyEl.value || "10");
+      state.unitMode = nextUnit;
+      const lbl = document.getElementById("lblQtyUnit");
+      if (nextUnit === "USD") {
+        if (lbl) lbl.textContent = "AMOUNT (USD)";
+        qtyEl.step = "100";
+        qtyEl.value = Math.max(100, Math.round(curVal * px));
+      } else {
+        if (lbl) lbl.textContent = "QUANTITY";
+        qtyEl.step = "1";
+        qtyEl.value = Math.max(1, Math.round(curVal / Math.max(0.01, px)));
+      }
+      updateEstTotal();
+      updateLiveDynamicPortfolioCharts();
+      refreshPortfolioImpact();
+    });
+  }
+
+  // Steppers (Unit-Aware)
   document.getElementById("qtyMinus").addEventListener("click", () => {
     const el = document.getElementById("inputQty");
-    el.value = Math.max(1, parseInt(el.value || "1", 10) - 5);
+    const step = state.unitMode === "USD" ? 1000 : 5;
+    const floor = state.unitMode === "USD" ? 100 : 1;
+    el.value = Math.max(floor, Math.round(parseFloat(el.value || "1") - step));
     updateEstTotal();
     refreshPortfolioImpact();
   });
   document.getElementById("qtyPlus").addEventListener("click", () => {
     const el = document.getElementById("inputQty");
-    el.value = parseInt(el.value || "1", 10) + 5;
+    const step = state.unitMode === "USD" ? 1000 : 5;
+    el.value = Math.round(parseFloat(el.value || "0") + step);
     updateEstTotal();
     refreshPortfolioImpact();
   });
@@ -754,6 +1068,36 @@ function bindEvents() {
     updateEstTotal();
     loadMarketAndSimulate(false);
   });
+
+  // Extra Order Parameters (Stop-Limit Floor, Trail %, Safety Floor Slippage %, Confirm Bars)
+  const inpSlPx = document.getElementById("inputStopLimitPrice");
+  if (inpSlPx) {
+    inpSlPx.addEventListener("change", () => {
+      state.stopLimitPrice = parseFloat(inpSlPx.value || "0");
+      loadMarketAndSimulate(false);
+    });
+  }
+  const inpTrail = document.getElementById("inputTrailPct");
+  if (inpTrail) {
+    inpTrail.addEventListener("change", () => {
+      state.trailPct = Math.max(0.4, Math.min(20, parseFloat(inpTrail.value || "3.5")));
+      loadMarketAndSimulate(false);
+    });
+  }
+  const inpSlip = document.getElementById("inputStopSlippage");
+  if (inpSlip) {
+    inpSlip.addEventListener("change", () => {
+      state.maxStopSlippagePct = Math.max(0.4, Math.min(12, parseFloat(inpSlip.value || "2.0")));
+      loadMarketAndSimulate(false);
+    });
+  }
+  const selConf = document.getElementById("selectConfirmBars");
+  if (selConf) {
+    selConf.addEventListener("change", () => {
+      state.confirmationBars = parseInt(selConf.value || "2", 10);
+      loadMarketAndSimulate(false);
+    });
+  }
 
   document.getElementById("inputQty").addEventListener("input", () => {
     updateEstTotal();
@@ -777,24 +1121,16 @@ function bindEvents() {
     loadMarketAndSimulate(false);
   });
 
-  const syncShieldToggle = (enabled) => {
-    state.protectionEnabled = enabled;
-    document.getElementById("chkShieldEnabled").checked = enabled;
-    document.getElementById("selectOrderType").value = enabled ? "SMART_LIMIT" : "LIMIT";
-    document.getElementById("shieldControlsBody").classList.toggle("hidden", !enabled);
-    const trig = document.getElementById("btnToggleShieldPopover");
-    if (trig) trig.disabled = !enabled;
-    if (!enabled) closeShieldPopover();
-    const lbl = document.getElementById("shieldCompactModeLbl");
-    if (lbl) lbl.textContent = enabled ? getModeDisplayLabel(state.protectionMode) : "Protection disabled (Standard Limit)";
-    updateLiveDynamicPortfolioCharts();
-  };
   document.getElementById("chkShieldEnabled").addEventListener("change", (e) => {
-    syncShieldToggle(e.target.checked);
+    const fam = getOrderFamily(state.orderType);
+    const cfg = ORDER_TYPE_CONFIG[fam];
+    applyOrderTypeUI(e.target.checked ? cfg.smartCode : cfg.stdCode, false);
+    updateLiveDynamicPortfolioCharts();
     loadMarketAndSimulate(false);
   });
   document.getElementById("selectOrderType").addEventListener("change", (e) => {
-    syncShieldToggle(e.target.value === "SMART_LIMIT");
+    applyOrderTypeUI(e.target.value, true);
+    updateLiveDynamicPortfolioCharts();
     loadMarketAndSimulate(false);
   });
 
@@ -872,7 +1208,7 @@ function bindEvents() {
   });
   document.getElementById("btnSaveGemini").addEventListener("click", () => {
     state.geminiKey = document.getElementById("inputGeminiKey").value.trim();
-    localStorage.setItem("shieldorder_gemini_key", state.geminiKey);
+    localStorage.setItem("meridian_gemini_key", state.geminiKey);
     updateGeminiIndicator();
     document.getElementById("geminiModal").classList.add("hidden");
   });
@@ -885,6 +1221,14 @@ function getModeDisplayLabel(mode) {
     TRAILING_FLOOR: "Trailing Floor Flex",
     INVALIDATE: "Invalidate Order",
     REQUIRE_CONFIRMATION: "Mobile Confirmation",
+    CONFIRMATION_SHIELD: "Confirmation Shield",
+    STAGED_EXIT: "Staged 50/50 Exit",
+    ADAPTIVE_COLLAR: "Adaptive Spread Collar",
+    STAGED_RECOVERY: "40/60 Gap Recovery",
+    PROFIT_RATCHET: "Profit-Floor Ratchet",
+    SCALED_EXIT: "Scale-Out 40/30/30",
+    WICK_FILTER: "Wick-Noise Cushion",
+    TOXIC_TIGHTEN: "Toxic Compression",
   };
   return map[mode] || mode;
 }
@@ -953,10 +1297,17 @@ function updateGeminiIndicator() {
 }
 
 function updateEstTotal() {
-  const qty = parseFloat(document.getElementById("inputQty").value || "0");
-  const price = parseFloat(document.getElementById("inputLimitPrice").value || "0");
-  const total = qty * price;
-  document.getElementById("estOrderTotal").textContent = `~ ${total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+  const rawQty = parseFloat(document.getElementById("inputQty").value || "0");
+  const price = parseFloat(document.getElementById("inputLimitPrice").value || "0") || state.lastMarketPrice || 0;
+  const estEl = document.getElementById("estOrderTotal");
+  if (!estEl) return;
+  if (state.unitMode === "USD") {
+    const sh = price > 0 ? rawQty / price : 0;
+    estEl.textContent = `~ ${sh.toFixed(2)} shares @ $${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  } else {
+    const total = rawQty * price;
+    estEl.textContent = `~ ${total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+  }
 }
 
 function getRulesPayload() {
@@ -986,7 +1337,13 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
     overlay.classList.remove("hidden");
   }
   const limitVal = useSuggestedPrice ? 0 : parseFloat(document.getElementById("inputLimitPrice").value || "0");
-  const qtyVal = parseFloat(document.getElementById("inputQty").value || "10");
+  const qtyVal = getEffectiveShares();
+  const slInputVal = parseFloat(document.getElementById("inputStopLimitPrice")?.value || "0");
+  const isStopLim = getOrderFamily(state.orderType) === "STOP_LIMIT";
+  const effectiveStopLimit = (!isStopLim || useSuggestedPrice) ? null : (slInputVal > 0 ? slInputVal : null);
+  const trailVal = parseFloat(document.getElementById("inputTrailPct")?.value || String(state.trailPct || 3.5));
+  const slipVal = parseFloat(document.getElementById("inputStopSlippage")?.value || String(state.maxStopSlippagePct || 2.0));
+  const confBars = parseInt(document.getElementById("selectConfirmBars")?.value || String(state.confirmationBars || 2), 10);
 
   try {
     const resp = await fetch("/api/v1/simulate", {
@@ -996,7 +1353,12 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
         symbol: state.symbol,
         timeframe: state.timeframe,
         case_id: state.caseId,
+        order_type: state.orderType,
         limit_price: limitVal,
+        stop_limit_price: effectiveStopLimit,
+        trail_pct: trailVal,
+        max_stop_slippage_pct: slipVal,
+        confirmation_bars: confBars,
         quantity: qtyVal,
         side: state.side,
         time_in_force: document.getElementById("selectTif").value || "Day",
@@ -1016,11 +1378,17 @@ async function loadMarketAndSimulate(useSuggestedPrice = false) {
     }
 
     const data = await resp.json();
+    state.lastSimData = data;
     state.lastAssetStats = data.asset_stats || null;
     state.lastMarketPrice = data.quote ? Number(data.quote.last_price) : 0;
     state.lastEarningsActive = Boolean(data.earnings_window_active);
     if (useSuggestedPrice || limitVal <= 0) {
       document.getElementById("inputLimitPrice").value = Number(data.effective_limit_price).toFixed(2);
+    }
+    if (data.effective_stop_limit_price && (useSuggestedPrice || slInputVal <= 0)) {
+      state.stopLimitPrice = Number(data.effective_stop_limit_price);
+      const slEl = document.getElementById("inputStopLimitPrice");
+      if (slEl) slEl.value = state.stopLimitPrice.toFixed(2);
     }
     if (data.simulation && data.simulation.applied_rules && state.preset === "AUTO_SIGMA") {
       syncSlidersFromRules(data.simulation.applied_rules);
@@ -1154,26 +1522,42 @@ function renderAll(data) {
   state.chart.priceScale("right").applyOptions({ autoScale: true });
   state.chart.timeScale().fitContent();
 
-  if (state.limitLine) state.candleSeries.removePriceLine(state.limitLine);
-  state.limitLine = state.candleSeries.createPriceLine({
-    price: data.effective_limit_price,
-    color: "#111110",
-    lineWidth: 1.5,
-    lineStyle: LightweightCharts.LineStyle.Dashed,
-    axisLabelVisible: true,
-    title: `Limit $${data.effective_limit_price}`,
+  // Remove all previous chart price lines and render order-type-specific lines
+  (state.priceLines || []).forEach((pl) => {
+    try { state.candleSeries.removePriceLine(pl); } catch (e) {}
   });
+  state.priceLines = [];
 
   const sim = data.simulation;
+  const linesToDraw = (sim && Array.isArray(sim.price_lines) && sim.price_lines.length)
+    ? sim.price_lines
+    : [{ price: data.effective_limit_price, label: `Limit $${data.effective_limit_price}`, color: "#111110", style: "dashed" }];
+
+  linesToDraw.forEach((ln) => {
+    if (!ln || !(Number(ln.price) > 0)) return;
+    const styleVal = ln.style === "dotted" ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Dashed;
+    const pl = state.candleSeries.createPriceLine({
+      price: Number(ln.price),
+      color: ln.color || "#111110",
+      lineWidth: ln.style === "dotted" ? 1.2 : 1.5,
+      lineStyle: styleVal,
+      axisLabelVisible: true,
+      title: ln.label || `$${Number(ln.price).toFixed(2)}`,
+    });
+    state.priceLines.push(pl);
+  });
+
   if (sim && sim.metric_likelihoods) {
     state.metricLikelihoods = sim.metric_likelihoods;
     refreshAllTicketGradients();
   }
   const untouched = document.getElementById("untouchedNotice");
+  const verdictStrip = document.getElementById("execVerdictStrip");
 
   if (!sim.touched) {
-    untouched.textContent = `${sim.message} Click any level on the chart to set your Limit Price within range.`;
+    untouched.textContent = `${sim.message} Click any level on the chart to place your trigger within range.`;
     untouched.classList.remove("hidden");
+    if (verdictStrip) verdictStrip.classList.add("hidden");
     state.candleSeries.setMarkers([]);
     state.chart.timeScale().fitContent();
     return;
@@ -1181,13 +1565,21 @@ function renderAll(data) {
   untouched.classList.add("hidden");
 
   // 2. Chart Markers
+  const fam = getOrderFamily(data.order_type || state.orderType);
+  const blindTag =
+    fam === "STOP_LOSS" ? `Blind Stop $${sim.standard_order.fill_price}` :
+    fam === "STOP_LIMIT" ? (sim.standard_order.stranded_unfilled ? `Blind Stranded` : `Blind Stop-Limit $${sim.standard_order.fill_price}`) :
+    fam === "TAKE_PROFIT" ? `Blind TP $${sim.standard_order.fill_price}` :
+    fam === "TRAILING_STOP" ? `Fixed Trail $${sim.standard_order.fill_price}` :
+    `Blind Limit $${sim.standard_order.fill_price}`;
+
   const markers = [
     {
       time: sim.standard_order.fill_timestamp,
       position: "aboveBar",
       color: "#b91c1c",
       shape: "arrowDown",
-      text: `Blind Limit $${sim.standard_order.fill_price}`,
+      text: blindTag,
     },
   ];
   (sim.chart_events || []).forEach((ev) => {
@@ -1204,6 +1596,9 @@ function renderAll(data) {
   state.candleSeries.setMarkers(markers);
   state.chart.timeScale().fitContent();
 
+  // 2B. Render Whisper-Quiet Atelier Execution Verdict Strip & Populate Audit Pop-up
+  renderExecutionVerdictAndAudit(data);
+
   // 3. Microstructure Telemetry (Pro Mode) & OMS JSON
   const m = sim.metrics_at_touch;
   const setTxt = (id, txt) => {
@@ -1219,11 +1614,136 @@ function renderAll(data) {
   setTxt("omsJsonPre", JSON.stringify(sim.b2b_webhook_payload, null, 2));
 }
 
+function renderExecutionVerdictAndAudit(data) {
+  const sim = data.simulation;
+  if (!sim || !sim.touched) return;
+  const std = sim.standard_order;
+  const sm = sim.smart_order;
+  const m = sim.metrics_at_touch;
+  const tel = sim.order_telemetry || {};
+  const rec = sim.audit_receipt || {};
+  const notif = data.client_notification || {};
+  const otype = data.order_type || sim.order_type || state.orderType;
+
+  const strip = document.getElementById("execVerdictStrip");
+  if (strip) strip.classList.remove("hidden");
+
+  const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  const zoneClean = String(sm.execution_zone || "ZONE_1").replace(/_/g, " ");
+  const zoneCls =
+    String(sm.execution_zone || "").startsWith("ZONE_1") ? "pill-green" :
+    String(sm.execution_zone || "").startsWith("ZONE_2") ? "pill-amber" : "pill-green";
+
+  setTxt("evsOrderTypePill", formatOrderTypeName(otype).toUpperCase());
+  const zPill = document.getElementById("evsZonePill");
+  if (zPill) { zPill.textContent = zoneClean; zPill.className = `pill ${zoneCls}`; }
+
+  setTxt("evsBlindTxt", std.status_label || `$${Number(std.fill_price).toFixed(2)}`);
+  setTxt("evsSmartTxt", sm.status_label || `$${Number(sm.fill_price || 0).toFixed(2)}`);
+
+  const savedUsd = Number(sm.capital_saved_usd || 0);
+  const valPct = Number(sm.value_added_pct || 0);
+  const liftEl = document.getElementById("evsLiftVal");
+  if (liftEl) {
+    if (savedUsd > 0.01) {
+      liftEl.textContent = `+$${savedUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${valPct >= 0 ? "+" : ""}${valPct.toFixed(2)}%)`;
+      liftEl.className = "txt-green";
+    } else if (valPct < -0.05) {
+      liftEl.textContent = `${valPct.toFixed(2)}% (Floor Bounded)`;
+      liftEl.className = "txt-red";
+    } else {
+      liftEl.textContent = `0.00% (Zero Drag)`;
+      liftEl.className = "";
+    }
+  }
+  setTxt("evsVolVal", `${Number(sm.broker_volume_preserved_pct ?? 100).toFixed(0)}%`);
+
+  // Populate On-Demand Execution Audit Pop-up
+  setTxt("execAuditTitle", `${formatOrderTypeName(otype)} Audit · ${data.symbol}`);
+  const eaZ = document.getElementById("eaZonePill");
+  if (eaZ) { eaZ.textContent = zoneClean; eaZ.className = `pill ${zoneCls}`; }
+  setTxt("eaSubTitle", `${state.side} ${getEffectiveShares()} sh ${data.symbol} · Mode: ${getModeDisplayLabel(sm.resolved_mode || state.protectionMode)} · Preset: ${state.preset}`);
+
+  setTxt("eaBlindStatus", std.status_label || std.status);
+  setTxt("eaBlindPx", std.stranded_unfilled ? `Unfilled (Mark $${Number(std.final_price).toFixed(2)})` : `$${Number(std.fill_price).toFixed(2)}`);
+  const bPnlSign = Number(std.final_pnl_usd || 0) >= 0 ? "+" : "";
+  setTxt("eaBlindPnl", `${bPnlSign}$${Number(std.final_pnl_usd || 0).toFixed(2)} (${Number(std.final_pnl_pct || 0) >= 0 ? "+" : ""}${Number(std.final_pnl_pct || 0).toFixed(2)}%)`);
+
+  setTxt("eaSmartStatus", sm.status_label || sm.status);
+  const smPxStr = sm.fill_price != null
+    ? `$${Number(sm.fill_price).toFixed(2)}`
+    : sm.retained_mark_price != null
+    ? `Retained @ $${Number(sm.retained_mark_price).toFixed(2)}`
+    : "Capital Shielded (Cash)";
+  setTxt("eaSmartPx", smPxStr);
+  const eaLift = document.getElementById("eaSmartLift");
+  if (eaLift) {
+    eaLift.textContent = savedUsd > 0 ? `+$${savedUsd.toFixed(2)} (${valPct >= 0 ? "+" : ""}${valPct.toFixed(2)}%)` : `${valPct >= 0 ? "+" : ""}${valPct.toFixed(2)}%`;
+    eaLift.className = savedUsd > 0 || valPct >= 0 ? "txt-green" : "txt-red";
+  }
+  setTxt("eaSmartVol", `${Number(sm.broker_volume_preserved_pct ?? 100).toFixed(1)}%`);
+  setTxt("eaNarrativeBox", notif.body || "Deterministic evaluation completed.");
+
+  // Staged / Tranche Trace (if applicable)
+  const trWrap = document.getElementById("eaTranchesWrap");
+  const trList = document.getElementById("eaTranchesList");
+  const tranches = sm.tranches || [];
+  if (trWrap && trList) {
+    if (tranches.length > 0) {
+      trWrap.classList.remove("hidden");
+      trList.innerHTML = tranches
+        .map(
+          (t) => `
+          <div class="ea-tranche-item">
+            <strong>Stage ${t.tranche} (${t.pct}%) · ${t.qty} sh @ $${Number(t.price).toFixed(2)}</strong>
+            <small>${t.reason || ""}</small>
+          </div>`
+        )
+        .join("");
+    } else {
+      trWrap.classList.add("hidden");
+    }
+  }
+
+  // Telemetry Grid
+  const telGrid = document.getElementById("eaTelemetryGrid");
+  if (telGrid) {
+    const cells = [
+      [tel.primary_score_name || "Primary Score", `${tel.primary_score ?? m.total_toxicity_score}/100`],
+      ["Toxicity Score", `${m.total_toxicity_score}/100`],
+      ["Relative Vol (RVOL)", `${tel.bar_rvol ?? m.rvol}x`],
+      ["Defense / Wick Ratio", `${tel.defense_wick_pct ?? Math.round((m.absorption_ratio || 0) * 100)}%`],
+      ["Volatility (ATR)", `${m.atr_multiple}x`],
+      ["VPIN-Lite Flow", `${Math.round((m.vpin_lite || 0) * 100)}%`],
+      ["Opening Gap", `${m.opening_gap_pct}%`],
+      ["Est. Spread", `${m.spread_bps} bps`],
+    ];
+    telGrid.innerHTML = cells
+      .map(([k, v]) => `<div class="ea-tel-cell"><span>${k}</span><strong>${v}</strong></div>`)
+      .join("");
+  }
+
+  // Audit Flags
+  const flagsEl = document.getElementById("eaFlagsList");
+  if (flagsEl) {
+    const flags = (rec.audit_flags && rec.audit_flags.length) ? rec.audit_flags : (m.triggered_flags || []);
+    flagsEl.innerHTML = flags.length
+      ? flags.map((f) => `<li class="${savedUsd > 0 || String(sm.execution_zone).startsWith("ZONE_1") ? "ok-flag" : ""}">${f}</li>`).join("")
+      : `<li class="ok-flag">Order flow verified within deterministic thresholds.</li>`;
+  }
+
+  setTxt("eaReceiptId", rec.receipt_id || "MRD-AUD-00000000");
+  setTxt("eaReceiptHash", rec.deterministic_sha256 || "--");
+}
+
 function renderFillProbability(fp) {
   if (!fp) return;
   const pct = Number(fp.smart_limit_prob_pct || 0);
   const pillCls = fp.tone === "green" ? "pill-green" : fp.tone === "amber" ? "pill-amber" : "pill-red";
   const barCol = fp.tone === "green" ? "#087f5b" : fp.tone === "amber" ? "#b45309" : "#c92a2a";
+
+  const titleEl = document.getElementById("fpTitleLbl");
+  if (titleEl && fp.box_title) titleEl.textContent = fp.box_title;
 
   const mainEl = document.getElementById("fpMainPct");
   mainEl.textContent = `${pct.toFixed(1)}% · ${fp.horizon_label}`;
@@ -1266,8 +1786,14 @@ function renderFillProbability(fp) {
 
 async function placeLiveOrder() {
   const limitPrice = parseFloat(document.getElementById("inputLimitPrice").value || "0");
-  const qty = parseFloat(document.getElementById("inputQty").value || "10");
+  const qty = getEffectiveShares();
   if (limitPrice <= 0) return;
+
+  const isStopLim = getOrderFamily(state.orderType) === "STOP_LIMIT";
+  const slPxVal = isStopLim ? parseFloat(document.getElementById("inputStopLimitPrice")?.value || "0") : 0;
+  const trailVal = parseFloat(document.getElementById("inputTrailPct")?.value || String(state.trailPct || 3.5));
+  const slipVal = parseFloat(document.getElementById("inputStopSlippage")?.value || String(state.maxStopSlippagePct || 2.0));
+  const confBars = parseInt(document.getElementById("selectConfirmBars")?.value || String(state.confirmationBars || 2), 10);
 
   const resp = await fetch("/api/v1/orders", {
     method: "POST",
@@ -1276,8 +1802,12 @@ async function placeLiveOrder() {
       symbol: state.symbol,
       side: state.side,
       quantity: qty,
-      order_type: state.protectionEnabled ? "SMART_LIMIT" : "LIMIT",
+      order_type: state.orderType,
       limit_price: limitPrice,
+      stop_limit_price: (isStopLim && slPxVal > 0) ? slPxVal : null,
+      trail_pct: trailVal,
+      max_stop_slippage_pct: slipVal,
+      confirmation_bars: confBars,
       time_in_force: document.getElementById("selectTif").value,
       outside_rth: document.getElementById("selectRth").value === "Yes",
       protection_enabled: state.protectionEnabled,
@@ -1290,7 +1820,7 @@ async function placeLiveOrder() {
   renderOrdersTable(data.orders || []);
 
   const toast = document.getElementById("orderConfirmToast");
-  toast.textContent = `Order ${data.order.order_id} submitted: ${data.order.side} ${data.order.quantity} ${data.order.symbol} @ $${data.order.limit_price} (${data.order.protection_mode}).`;
+  toast.textContent = `Order ${data.order.order_id} submitted: ${data.order.side} ${data.order.quantity} sh ${data.order.symbol} · ${formatOrderTypeName(data.order.order_type)} @ $${data.order.limit_price} (${getModeDisplayLabel(data.order.protection_mode)}).`;
   toast.classList.remove("hidden");
   setTimeout(() => toast.classList.add("hidden"), 5000);
 }
@@ -1305,31 +1835,39 @@ function renderOrdersTable(orders) {
   document.getElementById("ordersCountBadge").textContent = orders.length;
   const wrap = document.getElementById("ordersTableWrap");
   if (!orders.length) {
-    wrap.innerHTML = `<p class="empty-state">No working orders yet. Configure the Order Ticket on the right and click <strong>Buy Order</strong>.</p>`;
+    wrap.innerHTML = `<p class="empty-state">No working orders yet. Configure any Smart Order on the right ticket and submit it.</p>`;
     return;
   }
   wrap.innerHTML = `
     <table class="orders-table">
       <thead>
         <tr>
-          <th>ID</th><th>Asset</th><th>Type</th><th>Qty</th><th>Limit Price</th><th>Smart Limit Mode</th><th>Live Status</th><th></th>
+          <th>ID</th><th>Asset</th><th>Order Type</th><th>Qty</th><th>Trigger / Params</th><th>Strategy Mode</th><th>Live Status</th><th></th>
         </tr>
       </thead>
       <tbody>
         ${orders
-          .map(
-            (o) => `
+          .map((o) => {
+            const ot = String(o.order_type || "").toUpperCase();
+            const extraParam = (ot.includes("STOP_LIMIT") && o.stop_limit_price)
+              ? `<br><small class="muted-sm">Limit Floor $${Number(o.stop_limit_price).toFixed(2)}</small>`
+              : ot.includes("TRAILING")
+              ? `<br><small class="muted-sm">Trail ${o.trail_pct || 3.5}%</small>`
+              : ot.includes("STOP_LOSS")
+              ? `<br><small class="muted-sm">Safety Floor -${o.max_stop_slippage_pct || 2.0}%</small>`
+              : "";
+            return `
           <tr>
-            <td><code>${o.order_id}</code></td>
-            <td><strong>${o.symbol}</strong> (${o.side})</td>
-            <td>${o.order_type}</td>
-            <td>${o.quantity}</td>
-            <td><strong>$${Number(o.limit_price).toFixed(2)}</strong></td>
-            <td>${o.protection_enabled ? `${o.protection_mode} (${o.preset})` : "Unprotected"}</td>
-            <td><span class="pill ${o.status === "BLOCKED_BY_SHIELD" ? "pill-red" : "pill-green"}">${o.status_note}</span></td>
+            <td style="white-space:nowrap;"><code>${o.order_id}</code></td>
+            <td style="white-space:nowrap;"><strong>${o.symbol}</strong> (${o.side})</td>
+            <td style="white-space:nowrap;"><strong>${formatOrderTypeName(o.order_type)}</strong></td>
+            <td style="white-space:nowrap;">${o.quantity} sh</td>
+            <td><strong>$${Number(o.limit_price).toFixed(2)}</strong>${extraParam}</td>
+            <td>${o.protection_enabled ? `${getModeDisplayLabel(o.protection_mode)} (${o.preset})` : "Unprotected"}</td>
+            <td><span class="pill ${o.status === "BLOCKED_BY_SHIELD" ? "pill-red" : o.status === "ARMED_SHIELD" ? "pill-amber" : "pill-green"}">${o.status_note}</span></td>
             <td><button class="ib-btn-outline-sm" onclick="cancelLiveOrder('${o.order_id}')">Cancel</button></td>
-          </tr>`
-          )
+          </tr>`;
+          })
           .join("")}
       </tbody>
     </table>`;
@@ -1359,7 +1897,26 @@ async function runCopilot() {
       }),
     });
     const parsed = await resp.json();
+    if (parsed.order_type) {
+      state.orderType = parsed.order_type;
+      applyOrderTypeUI(parsed.order_type, false);
+    }
+    if (parsed.side) {
+      applySideUIOnly(parsed.side.toUpperCase());
+    }
     if (parsed.limit_price) document.getElementById("inputLimitPrice").value = Number(parsed.limit_price).toFixed(2);
+    if (parsed.stop_limit_price && document.getElementById("inputStopLimitPrice")) {
+      state.stopLimitPrice = Number(parsed.stop_limit_price);
+      document.getElementById("inputStopLimitPrice").value = state.stopLimitPrice.toFixed(2);
+    }
+    if (parsed.trail_pct && document.getElementById("inputTrailPct")) {
+      state.trailPct = Number(parsed.trail_pct);
+      document.getElementById("inputTrailPct").value = state.trailPct.toFixed(1);
+    }
+    if (parsed.max_stop_slippage_pct && document.getElementById("inputStopSlippage")) {
+      state.maxStopSlippagePct = Number(parsed.max_stop_slippage_pct);
+      document.getElementById("inputStopSlippage").value = state.maxStopSlippagePct.toFixed(1);
+    }
     state.protectionMode = parsed.protection_mode || "ADAPTIVE_AUTO";
     state.preset = "CUSTOM";
     syncModeButtons();
@@ -1525,6 +2082,11 @@ function bindPortfolioEvents() {
     const adv = state.lastImpact.order_advisor;
     if (!adv) return;
 
+    state.unitMode = "SHARES";
+    const uSel = document.getElementById("selectUnit");
+    if (uSel) uSel.value = "SHARES";
+    const qLbl = document.getElementById("lblQtyUnit");
+    if (qLbl) qLbl.textContent = "QUANTITY";
     document.getElementById("inputQty").value = adv.recommended_qty;
     if (includePriceAndTif && adv.recommended_limit_price > 0) {
       document.getElementById("inputLimitPrice").value = Number(adv.recommended_limit_price).toFixed(2);
@@ -1533,12 +2095,8 @@ function bindPortfolioEvents() {
       document.getElementById("selectTif").value = adv.recommended_tif;
     }
 
-    state.protectionEnabled = true;
-    document.getElementById("chkShieldEnabled").checked = true;
-    document.getElementById("selectOrderType").value = "SMART_LIMIT";
-    document.getElementById("shieldControlsBody").classList.remove("hidden");
-
     state.protectionMode = adv.recommended_mode;
+    applyOrderTypeUI("SMART_LIMIT", false);
     state.preset = "CUSTOM";
     syncModeButtons();
     syncPresetButtons();
@@ -1605,7 +2163,7 @@ function bindPortfolioEvents() {
 
 async function refreshPortfolioImpact() {
   const limitPrice = parseFloat(document.getElementById("inputLimitPrice").value || "0");
-  const qty = parseFloat(document.getElementById("inputQty").value || "1");
+  const qty = getEffectiveShares();
   if (limitPrice <= 0 || qty <= 0) return;
 
   try {
@@ -1666,7 +2224,7 @@ function buildLiveDynamicBandsFromState() {
   if (!imp || !imp.dynamic_bands) return null;
 
   const limitPrice = parseFloat(document.getElementById("inputLimitPrice").value || String(imp.limit_price));
-  const qty = parseFloat(document.getElementById("inputQty").value || String(imp.quantity));
+  const qty = getEffectiveShares();
   if (!(limitPrice > 0) || !(qty > 0)) return imp.dynamic_bands;
 
   const mktPx = state.lastMarketPrice > 0 ? state.lastMarketPrice : limitPrice;
@@ -2361,7 +2919,7 @@ async function loadAuditLog() {
     wrap.innerHTML = `
       <table class="orders-table">
         <thead>
-          <tr><th>Receipt ID</th><th>UTC</th><th>Asset</th><th>Mode</th><th>Decision</th><th>Toxicity</th><th>Vol. Retained</th><th>SHA-256</th></tr>
+          <tr><th>Receipt ID</th><th>UTC</th><th>Asset</th><th>Order Type</th><th>Mode</th><th>Decision</th><th>Toxicity</th><th>Vol. Retained</th><th>SHA-256</th></tr>
         </thead>
         <tbody>
           ${state.lastAuditLog
@@ -2371,7 +2929,8 @@ async function loadAuditLog() {
               <td><code>${r.receipt_id}</code></td>
               <td>${r.timestamp_utc.slice(11, 19)}</td>
               <td><strong>${r.symbol}</strong> (${r.side})</td>
-              <td>${r.protection_mode}</td>
+              <td>${formatOrderTypeName(r.order_type || "SMART_LIMIT")}</td>
+              <td>${getModeDisplayLabel(r.protection_mode)}</td>
               <td><span class="pill ${r.decision.includes("INVALIDATED") ? "pill-amber" : "pill-green"}">${r.decision}</span></td>
               <td>${r.toxicity_score}/100</td>
               <td><strong>${r.broker_volume_preserved_pct}%</strong></td>
