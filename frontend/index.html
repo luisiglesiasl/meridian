@@ -1,16 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Meridian · Context-Aware Smart Order Suite</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("meridian_theme");
+        if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/vendor/lightweight-charts.standalone.production.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261202-v7" />
+  <link rel="stylesheet" href="/styles.css?v=20261217-lg3" />
+  <link rel="stylesheet" href="/liquid-glass.css?v=20261217-lg3" />
 </head>
 <body>
+  <!-- AMBIENT APPLE LIQUID GLASS CANVAS (40px radial-masked grid + luminous refraction orbs) -->
+  <div class="lg-ambient-bg" aria-hidden="true">
+    <div class="lg-orb orb-a"></div>
+    <div class="lg-orb orb-b"></div>
+    <div class="lg-orb orb-c"></div>
+    <div class="lg-ambient-grid"></div>
+  </div>
+  <!-- FULL-VIEWPORT REFRACTIVE SWEEP FOR THEME SWITCH -->
+  <div id="lgThemeSweep" class="lg-theme-sweep" aria-hidden="true"></div>
   <!-- TOPBAR · ATELIER EDITORIAL -->
   <header class="ib-topbar">
     <div class="ib-brand">
@@ -39,7 +57,8 @@
         <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line>
         </svg>
-        <input id="searchInput" type="text" placeholder="Search ticker..." autocomplete="off" />
+        <input id="searchInput" type="text" placeholder="Search..." autocomplete="off" />
+        <button type="button" id="btnClearSearch" class="lg-clear-droplet" aria-label="Clear search">&times;</button>
         <kbd>Ctrl+K</kbd>
         <div id="searchDropdown" class="search-dropdown hidden"></div>
       </div>
@@ -62,6 +81,15 @@
       <button id="btnOpenGemini" class="ib-icon-btn" title="Configure Google Gemini API">
         <span id="geminiDot" class="status-dot dot-amber"></span>
         <span>Gemini</span>
+      </button>
+      <button type="button" id="btnToggleTheme" class="ib-icon-btn lg-theme-btn" title="Switch to Dark Liquid Glass" aria-label="Switch to Dark Liquid Glass" aria-pressed="false">
+        <svg class="svg-ic ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+        <svg class="svg-ic ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
       </button>
     </div>
   </header>
@@ -414,7 +442,7 @@
   </div>
 
   <!-- ASSET QUOTE HEADER · ATELIER EDITORIAL -->
-  <section class="quote-header" id="tradeQuoteHeader">
+  <section class="quote-header" id="tradeQuoteHeader" data-lg-sheen>
     <div class="quote-left">
       <div class="quote-title-row">
         <span id="qExchange" class="q-exchange">NASDAQ</span>
@@ -522,7 +550,7 @@
         <div id="untouchedNotice" class="notice-amber hidden"></div>
 
         <!-- WHISPER-QUIET ATELIER EXECUTION VERDICT STRIP (PROGRESSIVE DISCLOSURE -> AUDIT POP-UP) -->
-        <div id="execVerdictStrip" class="exec-verdict-strip hidden">
+        <div id="execVerdictStrip" class="exec-verdict-strip hidden" data-lg-sheen>
           <div class="evs-left">
             <div class="evs-badges">
               <span id="evsOrderTypePill" class="evs-type-pill">SMART LIMIT</span>
@@ -1656,6 +1684,7 @@
     </aside>
   </main>
 
-  <script src="/app.js?v=20261202-v7"></script>
+  <script src="/liquid-glass.js?v=20261217-lg3"></script>
+  <script src="/app.js?v=20261217-lg3"></script>
 </body>
 </html>

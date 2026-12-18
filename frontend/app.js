@@ -692,34 +692,136 @@ function refreshAllTicketGradients() {
   });
 }
 
+function isDarkTheme() {
+  return document.documentElement.getAttribute("data-theme") === "dark";
+}
+
+function getThemePalette() {
+  if (isDarkTheme()) {
+    return {
+      dark: true,
+      chartBg: "rgba(18, 20, 26, 0.72)",
+      text: "#8d8d95",
+      ink: "#f5f5f7",
+      grid: "rgba(255, 255, 255, 0.06)",
+      border: "rgba(255, 255, 255, 0.11)",
+      upCandle: "#22c55e",
+      downCandle: "#ef4444",
+      upVol: "rgba(34, 197, 94, 0.28)",
+      downVol: "rgba(239, 68, 68, 0.30)",
+      lineNeutral: "#f5f5f7",
+      markerNeutral: "#3291ff",
+      pillBg: "#1b1d24",
+      pillDark: "#3291ff",
+      baseline: "#6e6e75",
+      tickOff: "rgba(255, 255, 255, 0.14)",
+      teal: "#2dd4bf",
+      red: "#f87171",
+      sectorMutedA: "rgba(45, 212, 191, 0.26)",
+      sectorMutedB: "rgba(167, 139, 250, 0.28)",
+      coneOuter: "#3291ff",
+      coneOuterOp: "0.10",
+    };
+  }
+  return {
+    dark: false,
+    chartBg: "rgba(255, 255, 255, 0.78)",
+    text: "#6e6e75",
+    ink: "#1d1d1f",
+    grid: "rgba(15, 23, 42, 0.055)",
+    border: "rgba(15, 23, 42, 0.09)",
+    upCandle: "#15803d",
+    downCandle: "#c2410c",
+    upVol: "rgba(21, 128, 61, 0.26)",
+    downVol: "rgba(194, 65, 12, 0.26)",
+    lineNeutral: "#1d1d1f",
+    markerNeutral: "#1d1d1f",
+    pillBg: "#ffffff",
+    pillDark: "#102329",
+    baseline: "#a8a29e",
+    tickOff: "rgba(15, 23, 42, 0.12)",
+    teal: "#0f766e",
+    red: "#b91c1c",
+    sectorMutedA: "#cfe4e1",
+    sectorMutedB: "#e3dffb",
+    coneOuter: "#111110",
+    coneOuterOp: "0.06",
+  };
+}
+
+function applyChartTheme() {
+  const pal = getThemePalette();
+  if (state.chart) {
+    state.chart.applyOptions({
+      layout: {
+        background: { type: "solid", color: pal.chartBg },
+        textColor: pal.text,
+        fontFamily: "-apple-system, BlinkMacSystemFont, Geist, Inter, sans-serif",
+      },
+      grid: {
+        vertLines: { color: pal.grid },
+        horzLines: { color: pal.grid },
+      },
+      rightPriceScale: { borderColor: pal.border },
+      timeScale: { borderColor: pal.border },
+    });
+  }
+  if (state.candleSeries) {
+    state.candleSeries.applyOptions({
+      upColor: pal.upCandle,
+      downColor: pal.downCandle,
+      wickUpColor: pal.upCandle,
+      wickDownColor: pal.downCandle,
+    });
+  }
+  if (state.lastSimData) {
+    renderAll(state.lastSimData);
+  }
+  if (state.lastImpact) {
+    updateLiveDynamicPortfolioCharts();
+    renderVeloraPortfolioDashboard(state.lastImpact);
+  }
+}
+
+window.addEventListener("meridian-theme-change", () => {
+  applyChartTheme();
+  if (window.MeridianGlass) {
+    window.MeridianGlass.syncRanges();
+    window.MeridianGlass.syncLenses(true);
+  }
+});
+
 function initIBChart() {
   const el = document.getElementById("ibChart");
+  const pal = getThemePalette();
   state.chart = LightweightCharts.createChart(el, {
     layout: {
-      background: { type: "solid", color: "#ffffff" },
-      textColor: "#726f67",
-      fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+      background: { type: "solid", color: pal.chartBg },
+      textColor: pal.text,
+      fontFamily: "-apple-system, BlinkMacSystemFont, Geist, Inter, sans-serif",
     },
     grid: {
-      vertLines: { color: "#f3f1eb" },
-      horzLines: { color: "#f3f1eb" },
+      vertLines: { color: pal.grid },
+      horzLines: { color: pal.grid },
     },
     crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-    rightPriceScale: { borderColor: "#e7e4dc" },
-    timeScale: { borderColor: "#e7e4dc", timeVisible: true, secondsVisible: false, rightOffset: 7 },
+    rightPriceScale: { borderColor: pal.border },
+    timeScale: { borderColor: pal.border, timeVisible: true, secondsVisible: false, rightOffset: 7 },
   });
 
   state.candleSeries = state.chart.addCandlestickSeries({
-    upColor: "#15803d",
-    downColor: "#c2410c",
+    upColor: pal.upCandle,
+    downColor: pal.downCandle,
     borderVisible: false,
-    wickUpColor: "#15803d",
-    wickDownColor: "#c2410c",
+    wickUpColor: pal.upCandle,
+    wickDownColor: pal.downCandle,
   });
 
   state.volumeSeries = state.chart.addHistogramSeries({
     priceFormat: { type: "volume" },
     priceScaleId: "",
+    lastValueVisible: false,
+    priceLineVisible: false,
   });
   state.volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.80, bottom: 0 } });
 
@@ -1142,6 +1244,7 @@ function bindEvents() {
           state.symbol = el.dataset.sym;
           state.portfolioTightening = 1.0;
           searchInput.value = "";
+          document.getElementById("btnClearSearch")?.classList.remove("visible");
           dropdown.classList.add("hidden");
           markRibbonActive(state.symbol, null);
           activateSubtab("viewQuote");
@@ -1157,6 +1260,7 @@ function bindEvents() {
       state.symbol = searchInput.value.trim().toUpperCase();
       state.portfolioTightening = 1.0;
       searchInput.value = "";
+      document.getElementById("btnClearSearch")?.classList.remove("visible");
       dropdown.classList.add("hidden");
       markRibbonActive(state.symbol, null);
       activateSubtab("viewQuote");
@@ -1476,6 +1580,7 @@ function syncSlidersFromRules(r) {
   });
   const fam = getOrderFamily(state.orderType);
   if (ORDER_SPECIFIC_SLIDERS[fam]) renderOrderSpecificSliders(fam);
+  if (window.MeridianGlass) window.MeridianGlass.syncRanges();
 }
 
 function applyPresetToSliders(preset) {
@@ -1719,14 +1824,14 @@ function renderQuoteHeader(q, liveTox, caseInfo, assetStats, earningsLabel) {
     const toxEl = document.getElementById("qLiveToxVal");
     toxEl.textContent = `${score}/100`;
     if (score >= 60) {
-      toxEl.style.background = "#fef2f2";
-      toxEl.style.color = "#d92d20";
+      toxEl.style.background = "var(--at-red-soft)";
+      toxEl.style.color = "var(--at-red)";
     } else if (score >= 40) {
-      toxEl.style.background = "#fffbeb";
-      toxEl.style.color = "#d97706";
+      toxEl.style.background = "var(--at-amber-soft)";
+      toxEl.style.color = "var(--at-amber)";
     } else {
-      toxEl.style.background = "#ecfdf5";
-      toxEl.style.color = "#00894c";
+      toxEl.style.background = "var(--at-green-soft)";
+      toxEl.style.color = "var(--at-green)";
     }
   }
 }
@@ -1760,10 +1865,11 @@ function renderAll(data) {
     low: Number(c.low),
     close: Number(c.close),
   }));
+  const pal = getThemePalette();
   const volumes = sortedRaw.map((c) => ({
     time: Number(c.timestamp),
     value: Number(c.volume || 0),
-    color: c.close >= c.open ? "rgba(0, 137, 76, 0.28)" : "rgba(217, 45, 32, 0.30)",
+    color: c.close >= c.open ? pal.upVol : pal.downVol,
   }));
 
   state.chart.timeScale().applyOptions({ timeVisible: data.timeframe !== "1d", secondsVisible: false });
@@ -1787,9 +1893,11 @@ function renderAll(data) {
   linesToDraw.forEach((ln) => {
     if (!ln || !(Number(ln.price) > 0)) return;
     const styleVal = ln.style === "dotted" ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Dashed;
+    const rawCol = ln.color || "#111110";
+    const lineCol = pal.dark && (rawCol === "#111110" || rawCol === "#1d1d1f") ? pal.lineNeutral : rawCol;
     const pl = state.candleSeries.createPriceLine({
       price: Number(ln.price),
-      color: ln.color || "#111110",
+      color: lineCol,
       lineWidth: ln.style === "dotted" ? 1.2 : 1.5,
       lineStyle: styleVal,
       axisLabelVisible: true,
@@ -1839,7 +1947,7 @@ function renderAll(data) {
     markers.push({
       time: ev.timestamp,
       position: "belowBar",
-      color: goodFill ? "#0f766e" : "#111110",
+      color: goodFill ? pal.teal : pal.markerNeutral,
       shape: goodFill ? "arrowUp" : "circle",
       text: ev.label,
     });
@@ -2717,13 +2825,14 @@ function renderSingleBandChartCard(chartKey, series, horizons, highlightKey, uid
   const breached = isMaxCap ? endVal > series.threshold : endVal < series.threshold;
   const bandTouchesCap = isMaxCap ? endHi > series.threshold : endLo < series.threshold;
 
-  const strokeCol = breached ? "#b91c1c" : "#0f766e";
-  const gradMain = breached ? "#b91c1c" : "#0f766e";
+  const pal = getThemePalette();
+  const strokeCol = breached ? pal.red : pal.teal;
+  const gradMain = breached ? pal.red : pal.teal;
   const pillCls = breached ? "zone-red" : bandTouchesCap ? "zone-amber" : "zone-green";
   const deltaCls = Math.abs(deltaVal) < 0.01 ? "neu" : (isMaxCap ? (deltaVal <= 0 ? "pos" : breached ? "neg" : "neu") : (deltaVal >= 0 ? "pos" : "neg"));
 
   const thY = yAt(series.threshold);
-  const thLineCol = isMaxCap ? "#b91c1c" : "#0f766e";
+  const thLineCol = isMaxCap ? pal.red : pal.teal;
 
   const ptsOuterHi = outerHi.map((v, i) => [xAt(i), yAt(v)]);
   const ptsOuterLo = outerLo.map((v, i) => [xAt(i), yAt(v)]);
@@ -2785,8 +2894,8 @@ function renderSingleBandChartCard(chartKey, series, horizons, highlightKey, uid
           .map((tv) => {
             const ty = yAt(tv).toFixed(1);
             return `
-              <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="#f0ede6" stroke-width="1" />
-              <text x="${padL - 7}" y="${(Number(ty) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">${fmtV(tv)}</text>`;
+              <line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="${pal.grid}" stroke-width="1" />
+              <text x="${padL - 7}" y="${(Number(ty) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="${pal.text}" font-family="JetBrains Mono,monospace">${fmtV(tv)}</text>`;
           })
           .join("")}
 
@@ -2797,19 +2906,19 @@ function renderSingleBandChartCard(chartKey, series, horizons, highlightKey, uid
         <path d="${smoothSplinePath(ptsCoreLo)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.22" stroke-width="1" />
 
         <!-- Baseline Curve -->
-        <path d="${smoothSplinePath(ptsBase)}" fill="none" stroke="#a8a29e" stroke-width="1.35" stroke-dasharray="4 3" />
+        <path d="${smoothSplinePath(ptsBase)}" fill="none" stroke="${pal.baseline}" stroke-width="1.35" stroke-dasharray="4 3" />
 
         <!-- Mandate Threshold Line + Crisp Pill Label (Left-anchored so it never overlaps 12M terminal spline) -->
         <line x1="${(padL + thPillW + 8).toFixed(1)}" y1="${thY.toFixed(1)}" x2="${(W - padR).toFixed(1)}" y2="${thY.toFixed(1)}" stroke="${thLineCol}" stroke-opacity="0.65" stroke-width="1.15" stroke-dasharray="3 3" />
-        <rect x="${(padL + 2).toFixed(1)}" y="${thPillY.toFixed(1)}" width="${thPillW.toFixed(1)}" height="17" rx="8.5" fill="#ffffff" stroke="${thLineCol}" stroke-opacity="0.45" stroke-width="1"/>
+        <rect x="${(padL + 2).toFixed(1)}" y="${thPillY.toFixed(1)}" width="${thPillW.toFixed(1)}" height="17" rx="8.5" fill="${pal.pillBg}" stroke="${thLineCol}" stroke-opacity="0.45" stroke-width="1"/>
         <text x="${(padL + 2 + thPillW / 2).toFixed(1)}" y="${(thPillY + 11.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="600" fill="${thLineCol}" font-family="JetBrains Mono,monospace">${series.threshold_label}</text>
 
         <!-- Primary Smooth Projected Spline -->
         <path d="${smoothSplinePath(ptsProj)}" fill="none" stroke="${strokeCol}" stroke-width="2.4" stroke-linecap="round" />
 
         <!-- Single Glowing Terminal Anchor at 12M + Interactive Invisible Hover Nodes -->
-        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="8" fill="${strokeCol}" fill-opacity="0.14"/>
-        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="4" fill="${strokeCol}" stroke="#ffffff" stroke-width="2"/>
+        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="8" fill="${strokeCol}" fill-opacity="0.16"/>
+        <circle cx="${endPt[0].toFixed(1)}" cy="${endPt[1].toFixed(1)}" r="4" fill="${strokeCol}" stroke="${pal.pillBg}" stroke-width="2"/>
         ${ptsProj
           .map(
             (pt, i) =>
@@ -2820,7 +2929,7 @@ function renderSingleBandChartCard(chartKey, series, horizons, highlightKey, uid
         ${horizons
           .map(
             (lbl, i) =>
-              `<text x="${xAt(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="${i === horizons.length - 1 ? "#111110" : "#8b877d"}" font-weight="${i === horizons.length - 1 ? "600" : "500"}" font-family="JetBrains Mono,monospace">${lbl}</text>`
+              `<text x="${xAt(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="${i === horizons.length - 1 ? pal.ink : pal.text}" font-weight="${i === horizons.length - 1 ? "600" : "500"}" font-family="JetBrains Mono,monospace">${lbl}</text>`
           )
           .join("")}
       </svg>
@@ -4026,25 +4135,26 @@ function renderPreTradeInstitutionalCharts(imp, bands) {
     const path = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
     const fmtK = (v) => `$${(v / 1000).toFixed(0)}k`;
 
+    const pal = getThemePalette();
     let html = "";
     [minY + (maxY - minY) * 0.15, (minY + maxY) / 2, maxY - (maxY - minY) * 0.1].forEach((tv) => {
       const y = yOf(tv).toFixed(1);
-      html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
-      html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">${fmtK(tv)}</text>`;
+      html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="${pal.grid}" stroke-width="1"/>`;
+      html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="${pal.text}" font-family="JetBrains Mono,monospace">${fmtK(tv)}</text>`;
     });
 
     const ddY = yOf(ddFloor).toFixed(1);
-    html += `<line x1="${pL}" y1="${ddY}" x2="${W - pR}" y2="${ddY}" stroke="#b91c1c" stroke-width="1" stroke-dasharray="3 3"/>`;
-    html += `<text x="${W - pR}" y="${(+ddY - 4).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="600" fill="#b91c1c">Drawdown Floor (-${maxDdPct}%)</text>`;
+    html += `<line x1="${pL}" y1="${ddY}" x2="${W - pR}" y2="${ddY}" stroke="${pal.red}" stroke-width="1" stroke-dasharray="3 3"/>`;
+    html += `<text x="${W - pR}" y="${(+ddY - 4).toFixed(1)}" text-anchor="end" font-size="8.5" font-weight="600" fill="${pal.red}">Drawdown Floor (-${maxDdPct}%)</text>`;
 
-    html += `<polygon points="${poly(p95, p05)}" fill="#111110" fill-opacity="0.06"/>`;
-    html += `<polygon points="${poly(p85, p15)}" fill="#0f766e" fill-opacity="0.15"/>`;
-    html += `<path d="${path(basePts)}" fill="none" stroke="#a8a29e" stroke-width="1.3" stroke-dasharray="4 3"/>`;
-    html += `<path d="${path(p50)}" fill="none" stroke="#111110" stroke-width="2"/>`;
-    html += `<circle cx="${xOf(steps).toFixed(1)}" cy="${yOf(p50[steps]).toFixed(1)}" r="3.5" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/>`;
+    html += `<polygon points="${poly(p95, p05)}" fill="${pal.coneOuter}" fill-opacity="${pal.coneOuterOp}"/>`;
+    html += `<polygon points="${poly(p85, p15)}" fill="${pal.teal}" fill-opacity="0.16"/>`;
+    html += `<path d="${path(basePts)}" fill="none" stroke="${pal.baseline}" stroke-width="1.3" stroke-dasharray="4 3"/>`;
+    html += `<path d="${path(p50)}" fill="none" stroke="${pal.ink}" stroke-width="2"/>`;
+    html += `<circle cx="${xOf(steps).toFixed(1)}" cy="${yOf(p50[steps]).toFixed(1)}" r="3.5" fill="${pal.teal}" stroke="${pal.pillBg}" stroke-width="1.5"/>`;
 
     ["Today", "3M", "6M", "9M", "12M"].forEach((lbl, idx) => {
-      html += `<text x="${xOf(idx * 3).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#726f67">${lbl}</text>`;
+      html += `<text x="${xOf(idx * 3).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${pal.text}">${lbl}</text>`;
     });
     coneSvg.innerHTML = html;
 
@@ -4075,15 +4185,16 @@ function renderPreTradeInstitutionalCharts(imp, bands) {
     const cvarBlindX = pL + ((blindTail + 38) / 62) * (W - pL - pR);
     const cvarShieldX = pL + ((shieldTail + 38) / 62) * (W - pL - pR);
 
-    let html = `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="#e7e4dc" stroke-width="1"/>`;
-    html += `<path d="${area(ptsBlind)}" fill="#b91c1c" fill-opacity="0.10"/>`;
-    html += `<path d="${stroke(ptsBlind)}" fill="none" stroke="#b91c1c" stroke-width="1.35" stroke-dasharray="3 3"/>`;
-    html += `<path d="${area(ptsShield)}" fill="#0f766e" fill-opacity="0.18"/>`;
-    html += `<path d="${stroke(ptsShield)}" fill="none" stroke="#0f766e" stroke-width="2"/>`;
-    html += `<line x1="${cvarBlindX.toFixed(1)}" y1="${pT + 14}" x2="${cvarBlindX.toFixed(1)}" y2="${H - pB}" stroke="#b91c1c" stroke-width="1"/>`;
-    html += `<line x1="${cvarShieldX.toFixed(1)}" y1="${pT + 6}" x2="${cvarShieldX.toFixed(1)}" y2="${H - pB}" stroke="#0f766e" stroke-width="1.3"/>`;
-    html += `<text x="${(cvarBlindX - 4).toFixed(1)}" y="${pT + 22}" text-anchor="end" fill="#b91c1c" font-size="8.5" font-family="JetBrains Mono,monospace">${blindTail}%</text>`;
-    html += `<text x="${(cvarShieldX + 5).toFixed(1)}" y="${pT + 11}" text-anchor="start" fill="#0f766e" font-size="8.5" font-weight="600" font-family="JetBrains Mono,monospace">${shieldTail}% Shield</text>`;
+    const pal = getThemePalette();
+    let html = `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="${pal.grid}" stroke-width="1"/>`;
+    html += `<path d="${area(ptsBlind)}" fill="${pal.red}" fill-opacity="0.12"/>`;
+    html += `<path d="${stroke(ptsBlind)}" fill="none" stroke="${pal.red}" stroke-width="1.35" stroke-dasharray="3 3"/>`;
+    html += `<path d="${area(ptsShield)}" fill="${pal.teal}" fill-opacity="0.18"/>`;
+    html += `<path d="${stroke(ptsShield)}" fill="none" stroke="${pal.teal}" stroke-width="2"/>`;
+    html += `<line x1="${cvarBlindX.toFixed(1)}" y1="${pT + 14}" x2="${cvarBlindX.toFixed(1)}" y2="${H - pB}" stroke="${pal.red}" stroke-width="1"/>`;
+    html += `<line x1="${cvarShieldX.toFixed(1)}" y1="${pT + 6}" x2="${cvarShieldX.toFixed(1)}" y2="${H - pB}" stroke="${pal.teal}" stroke-width="1.3"/>`;
+    html += `<text x="${(cvarBlindX - 4).toFixed(1)}" y="${pT + 22}" text-anchor="end" fill="${pal.red}" font-size="8.5" font-family="JetBrains Mono,monospace">${blindTail}%</text>`;
+    html += `<text x="${(cvarShieldX + 5).toFixed(1)}" y="${pT + 11}" text-anchor="start" fill="${pal.teal}" font-size="8.5" font-weight="600" font-family="JetBrains Mono,monospace">${shieldTail}% Shield</text>`;
     [
       [-30, "-30%"],
       [-15, "-15%"],
@@ -4091,7 +4202,7 @@ function renderPreTradeInstitutionalCharts(imp, bands) {
       [15, "+15%"],
     ].forEach(([val, lbl]) => {
       const x = pL + ((val + 38) / 62) * (W - pL - pR);
-      html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="#726f67" font-family="JetBrains Mono,monospace">${lbl}</text>`;
+      html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="${pal.text}" font-family="JetBrains Mono,monospace">${lbl}</text>`;
     });
     cvarSvg.innerHTML = html;
 
@@ -4283,24 +4394,25 @@ function renderVeloraLollipopChart(imp, months = 12) {
   let peakIdx = 0;
   pts.forEach((p, idx) => { if (p.val > pts[peakIdx].val) peakIdx = idx; });
 
+  const pal = getThemePalette();
   let html = "";
   [minV + (maxV - minV) * 0.2, (minV + maxV) / 2, maxV - (maxV - minV) * 0.1].forEach((tv) => {
     const y = yAt(tv).toFixed(1);
-    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
-    html += `<text x="${pL - 7}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#8b877d" font-family="JetBrains Mono,monospace">$${Math.round(tv / 1000)}k</text>`;
+    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="${pal.grid}" stroke-width="1"/>`;
+    html += `<text x="${pL - 7}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="${pal.text}" font-family="JetBrains Mono,monospace">$${Math.round(tv / 1000)}k</text>`;
   });
 
   pts.forEach((p, i) => {
     const x = xAt(i), y = yAt(p.val);
     const isPeak = i === peakIdx;
-    html += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${H - pB}" stroke="${p.tone}" stroke-width="${isPeak ? 2.8 : 2}" stroke-opacity="${isPeak ? 0.95 : 0.45}" stroke-linecap="round"/>`;
-    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? 5.2 : 3.8}" fill="${p.tone}" stroke="#ffffff" stroke-width="1.8"><title>${p.label}: $${Math.round(p.val).toLocaleString("en-US")}</title></circle>`;
-    html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="9" fill="${isPeak ? "#111110" : "#8b877d"}" font-weight="${isPeak ? "700" : "500"}">${p.label}</text>`;
+    html += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${H - pB}" stroke="${p.tone}" stroke-width="${isPeak ? 2.8 : 2}" stroke-opacity="${isPeak ? 0.95 : 0.55}" stroke-linecap="round"/>`;
+    html += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? 5.2 : 3.8}" fill="${p.tone}" stroke="${pal.pillBg}" stroke-width="1.8"><title>${p.label}: $${Math.round(p.val).toLocaleString("en-US")}</title></circle>`;
+    html += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="9" fill="${isPeak ? pal.ink : pal.text}" font-weight="${isPeak ? "700" : "500"}">${p.label}</text>`;
   });
 
   const px = Math.min(W - 115, Math.max(pL + 50, xAt(peakIdx)));
   const py = Math.max(16, yAt(pts[peakIdx].val) - 18);
-  html += `<rect x="${(px - 56).toFixed(1)}" y="${(py - 12).toFixed(1)}" width="112" height="20" rx="10" fill="#102329"/>`;
+  html += `<rect x="${(px - 56).toFixed(1)}" y="${(py - 12).toFixed(1)}" width="112" height="20" rx="10" fill="${pal.pillDark}"/>`;
   html += `<text x="${px.toFixed(1)}" y="${(py + 1.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff" font-family="JetBrains Mono,monospace">$${Math.round(pts[peakIdx].val).toLocaleString("en-US")} Peak</text>`;
   svg.innerHTML = html;
 }
@@ -4318,7 +4430,8 @@ function renderVeloraRadialGauge(imp) {
   const ticks = 28;
   const cx = 130, cy = 128, rIn = 76, rOut = 96;
   const activeTicks = Math.min(ticks, Math.round(Math.min(1, ratio) * ticks));
-  const activeCol = ratio > 1.0 ? "#b91c1c" : ratio > 0.85 ? "#d97706" : "#0f766e";
+  const pal = getThemePalette();
+  const activeCol = ratio > 1.0 ? pal.red : ratio > 0.85 ? "#d97706" : pal.teal;
 
   let html = "";
   for (let i = 0; i < ticks; i++) {
@@ -4328,10 +4441,10 @@ function renderVeloraRadialGauge(imp) {
     const x2 = cx + Math.cos(a) * rOut;
     const y2 = cy + Math.sin(a) * rOut;
     const isOn = i < activeTicks;
-    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isOn ? activeCol : "#e7e4dc"}" stroke-width="5.2" stroke-linecap="round"/>`;
+    html += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${isOn ? activeCol : pal.tickOff}" stroke-width="5.2" stroke-linecap="round"/>`;
   }
-  html += `<text x="${cx}" y="${cy - 22}" text-anchor="middle" font-size="30" font-weight="600" fill="#111110" font-family="JetBrains Mono,monospace">${pct}%</text>`;
-  html += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" fill="#726f67">of volatility cap</text>`;
+  html += `<text x="${cx}" y="${cy - 22}" text-anchor="middle" font-size="30" font-weight="600" fill="${pal.ink}" font-family="JetBrains Mono,monospace">${pct}%</text>`;
+  html += `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" fill="${pal.text}">of volatility cap</text>`;
   svg.innerHTML = html;
 
   const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
@@ -4357,11 +4470,12 @@ function renderVeloraSectorPairedChart(imp) {
   const slotW = (W - pL - pR) / items.length;
   const yOf = (v) => pT + ((maxPct - v) / maxPct) * (H - pT - pB);
 
+  const pal = getThemePalette();
   let html = "";
   [0, Math.round(maxPct / 2), Math.round(maxPct * 0.9)].forEach((tv) => {
     const y = yOf(tv).toFixed(1);
-    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#f1efe9" stroke-width="1"/>`;
-    html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#8b877d" font-family="JetBrains Mono,monospace">${tv}%</text>`;
+    html += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="${pal.grid}" stroke-width="1"/>`;
+    html += `<text x="${pL - 6}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="${pal.text}" font-family="JetBrains Mono,monospace">${tv}%</text>`;
   });
 
   items.forEach((s, i) => {
@@ -4369,19 +4483,19 @@ function renderVeloraSectorPairedChart(imp) {
     const bw = 13;
     const hB = Math.max(4, H - pB - yOf(s.before_pct));
     const hA = Math.max(4, H - pB - yOf(s.after_pct));
-    const colB = s.is_target_sector ? "#0f766e" : "#cfe4e1";
-    const colA = s.is_target_sector ? "#8b7cf6" : "#e3dffb";
+    const colB = s.is_target_sector ? pal.teal : pal.sectorMutedA;
+    const colA = s.is_target_sector ? "#8b7cf6" : pal.sectorMutedB;
 
     html += `<rect x="${(cx - bw - 2).toFixed(1)}" y="${(H - pB - hB).toFixed(1)}" width="${bw}" height="${hB.toFixed(1)}" rx="6.5" fill="${colB}"><title>${s.sector} Current: ${s.before_pct}%</title></rect>`;
     html += `<rect x="${(cx + 2).toFixed(1)}" y="${(H - pB - hA).toFixed(1)}" width="${bw}" height="${hA.toFixed(1)}" rx="6.5" fill="${colA}"><title>${s.sector} Post-Order: ${s.after_pct}%</title></rect>`;
 
     const shortSec = s.sector.length > 9 ? s.sector.slice(0, 8) + "." : s.sector;
-    html += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="${s.is_target_sector ? "#111110" : "#8b877d"}" font-weight="${s.is_target_sector ? "700" : "500"}">${shortSec}</text>`;
+    html += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="9" fill="${s.is_target_sector ? pal.ink : pal.text}" font-weight="${s.is_target_sector ? "700" : "500"}">${shortSec}</text>`;
 
     if (s.is_target_sector) {
       const topY = Math.max(16, Math.min(H - pB - hA, H - pB - hB) - 14);
       const pillX = Math.min(W - 44, Math.max(pL + 44, cx));
-      html += `<rect x="${(pillX - 38).toFixed(1)}" y="${(topY - 11).toFixed(1)}" width="76" height="19" rx="9.5" fill="#102329"/>`;
+      html += `<rect x="${(pillX - 38).toFixed(1)}" y="${(topY - 11).toFixed(1)}" width="76" height="19" rx="9.5" fill="${pal.pillDark}"/>`;
       html += `<text x="${pillX.toFixed(1)}" y="${(topY + 1.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#ffffff" font-family="JetBrains Mono,monospace">${s.after_pct.toFixed(1)}%</text>`;
     }
   });
